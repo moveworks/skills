@@ -1,7 +1,7 @@
 {
   "name": "evals",
-  "version": "0.1.0",
-  "description": "Run evaluations of your Moveworks agents with the Moveworks Eval API: set up the eval config and test cases, validate with a dry run, start the run, and read the report.",
+  "version": "0.2.0",
+  "description": "Evaluate your Moveworks agents with the Moveworks Eval API: confirm access, choose pretend data or the live system for each system a plugin talks to, write tests, run them, see why each failure happened and what to change, and check the grading.",
   "author": {
     "name": "Moveworks",
     "url": "https://www.moveworks.com"
@@ -9,5 +9,11 @@
   "homepage": "https://docs.moveworks.com/api-reference/alpha-eval-api/overview",
   "repository": "https://github.com/moveworks/skills",
   "license": "MIT",
-  "keywords": ["moveworks", "eval", "evaluation", "agents", "api"]
+  "keywords": [
+    "moveworks",
+    "eval",
+    "evaluation",
+    "agents",
+    "api"
+  ]
 }

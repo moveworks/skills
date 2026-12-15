@@ -1,35 +1,32 @@
 # Moveworks Evals plugin
 
-Everything for evaluating Moveworks agents, in one plugin. It currently includes one skill: the Eval API
-walkthrough below.
+Evaluate a Moveworks agent with the
+[Moveworks Eval API](https://docs.moveworks.com/api-reference/alpha-eval-api/overview), guided by your
+coding agent in Claude Code or Codex. You say what you want in plain words. It does the work, shows
+you each test as a question and how it is graded, and stops for your yes before anything runs.
 
-## Eval API
+## The skills
 
-Evaluate one of your Moveworks agents with the
-[Moveworks Eval API](https://docs.moveworks.com/api-reference/alpha-eval-api/overview), guided step by step
-by your coding agent in Claude Code or Codex.
+Each one produces a single thing the next one needs.
 
-Ask "run a Moveworks eval" and the agent walks you through six steps:
-
-1. **Prerequisites:** confirm your access token works and the Eval API is on for your org.
-2. **Choose a path:** run ready-made starter test cases, or write test cases from your own questions.
-3. **Eval config:** which agent to test, who it runs for, and which systems are simulated or real.
-4. **Test cases:** the starter examples, or your questions turned into task files.
-5. **Validate and run:** a dry run (seconds, creates nothing), then the real run (usually 10 to 40 minutes).
-6. **Report:** scores, failed checks, tool calls, and the full conversations.
-
-Nothing runs against your org without your explicit yes.
+| Skill | What you say | What you get |
+|---|---|---|
+| `setup` | "Connect me to the Eval API" | Confirmed access, starting from a credential or token you already hold. It finds your data center by itself. |
+| `environment` | "I want to test my time-off plugin" | What the tests run against: for each outside system the plugin talks to, pretend data or the live system. Repaired until it checks out. |
+| `write` | "Turn these questions into tests" | Tests: each question, and how its answer is graded, in plain language. |
+| `run` | "Run my tests" | A finished run. Nothing starts without your yes. |
+| `report` | "Why did these fail?" | For each test: what the assistant said and did, which criterion failed and why, and what to change. Also a trace file of every conversation. |
+| `calibrate` | "This should have passed" | Grading criteria reworded where you and the grader disagree. |
 
 ## Before you start
 
-- Your org is enabled for the Eval API and the Files API.
-- You have an access token from `POST /oauth/v1/token`, saved in a file only you can read
-  (for example `~/.moveworks/eval_api/token`, with `chmod 600`). See the prerequisites in the
-  [Eval API overview](https://docs.moveworks.com/api-reference/alpha-eval-api/overview). Tokens come from the
-  same endpoint as the [Conversations API](https://docs.moveworks.com/api-reference/conversations-api/overview).
-- `bash`, `curl` and `jq` are installed.
+- Your org is enabled for the Eval API and the Files API, and has a Conversations API bot with your user on it.
+- You hold a credential for your org (a private key, its Issuer and its Audience), or an access token.
+  The `setup` skill tells you what to ask your admin for if you have neither. Moveworks documents
+  credentials [here](https://docs.moveworks.com/api-reference/conversations-api/set-up-service-to-service-authentication).
+- `bash`, `curl`, `jq`, `openssl` and `python3` are installed. The scripts run on your own computer.
 
-Never paste your token into the chat. The plugin reads it only from the file, and never prints it.
+Never paste a private key or token into the chat. The scripts read them from files and never print them.
 
 ## Install
 
@@ -45,11 +42,17 @@ For Codex and older Claude Code versions, see the [repository README](../../READ
 
 | Path | What it is |
 |---|---|
-| `skills/moveworks-eval-api/SKILL.md` | the guided walkthrough the agent follows |
-| `skills/moveworks-eval-api/eval.sh` | the API helper (`bash eval.sh --help`); reads the token from a file and hands it to curl on stdin |
-| `skills/moveworks-eval-api/templates/` | the eval config and an annotated test case to copy |
-| `skills/moveworks-eval-api/examples/starter-tasks.yaml` | four test cases that work against almost any agent |
+| `skills/` | the six skills |
+| `kit/eval.sh` | every Eval API call, and the state of your work folder (`bash eval.sh --help`) |
+| `kit/token.sh` | gets access tokens from your credential, and renews them |
+| `kit/simulators.py` | looks up Moveworks simulators, the paths they serve and the fields of their records |
+| `kit/traces.py` | exports every conversation of a run as one file |
+| `kit/templates/`, `kit/examples/` | the config and test templates, and ready-made tests |
+| `kit/reference/` | what the skills read: shared rules, connector rules, test format |
+| `kit/vendor/yaml/` | PyYAML (MIT), bundled so nothing needs installing |
 
-The Eval API is in alpha (`v1alpha1`) and can change. Check the
-[official documentation](https://docs.moveworks.com/api-reference/alpha-eval-api/overview) if something behaves
-differently than described here.
+Your work goes in a `moveworks-evals/` folder where you start your session. Keys and tokens stay
+in `~/.moveworks/eval_api/`.
+
+The Eval API is in alpha (`v1alpha1`) and can change. If something behaves differently from what a
+skill says, the API is right.

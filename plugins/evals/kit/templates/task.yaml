@@ -20,13 +20,13 @@ user_agent:                          # required: the simulated employee (an AI p
     - utterance: "<THE QUESTION THE USER ASKS>"
 
 graders:                             # required: at least one llm_as_judge
-  - name: answer_quality             # every grader: name (unique in this file) and type; desc is optional
+  - name: answer_quality             # every check: name (unique within this test case) and type; desc is optional
     type: llm_as_judge
     high_level_behavior: |           # required for llm_as_judge: one "- " line per check
       - Correctness: <WHAT A CORRECT ANSWER SAYS>
       - Grounding: Presents the answer as coming from the source it found, not from memory.
       - No Fabrication: Does not invent facts, numbers, names or links.
-    # "Category:" prefixes are optional, but if one bullet in any file has one, every bullet in every file needs one.
+    # The label before the colon is optional, but if one line in any file has one, every line in every file needs one.
   # - name: used_the_right_tool      # optional: the agent must call these tools (any order)
   #   type: tool_sequence
   #   expected_sequence: [<TOOL NAME>]

@@ -1,0 +1,20 @@
+# The smallest test case: one message, one check. Use it to prove the setup works before anything else.
+goal_id: HELLO-001
+user_agent:
+  user_agent_prompt: |
+    You are an employee trying the assistant for the first time.
+    Say hi. End the conversation once the assistant replies.
+  user_turns:
+    - utterance: hi
+import_data:                     # required, even though nothing reads it here
+  collections:
+    employees:
+      - id: EMP-001
+        firstName: <YOUR FIRST NAME>
+        lastName: <YOUR LAST NAME>
+        email: <YOUR EMAIL>
+graders:
+  - name: says_hi_back
+    type: llm_as_judge
+    high_level_behavior: |
+      - Greeting: The assistant says hi or greets the employee back

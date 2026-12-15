@@ -5,7 +5,7 @@ through the API, step by step, in your own environment.
 
 | Plugin | What it does |
 |---|---|
-| [`evals`](plugins/evals/) | Evaluate your Moveworks agents. Today it includes the [Eval API](https://docs.moveworks.com/api-reference/alpha-eval-api/overview): config, test cases, dry run, run, and report |
+| [`evals`](plugins/evals/) | Evaluate your Moveworks agents with the [Eval API](https://docs.moveworks.com/api-reference/alpha-eval-api/overview): access, pretend or live systems, tests, runs, results you can act on, and grading you agree with |
 
 ## Install
 
@@ -32,7 +32,7 @@ Then open the plugin browser in Codex, choose **Moveworks**, and install **evals
 
 ### Use it
 
-Ask your agent: "Run a Moveworks eval on my agent."
+Ask your agent: "Connect me to the Moveworks Eval API", then "I want to test my plugin."
 
 ### Updates
 
@@ -43,7 +43,7 @@ Fixes reach you when you refresh the marketplace:
 
 ## Requirements
 
-`bash`, `curl` and `jq`, plus access to the Moveworks API you're using. Each plugin's README lists what it needs.
+`bash`, `curl`, `jq`, `openssl` and `python3`, plus access to the Moveworks API you're using. Each plugin's README lists what it needs.
 
 ## Support
 

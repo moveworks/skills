@@ -1,7 +1,7 @@
 {
   "name": "evals",
-  "version": "0.1.0",
-  "description": "Run evaluations of your Moveworks agents with the Moveworks Eval API: set up the eval config and test cases, validate with a dry run, start the run, and read the report.",
+  "version": "0.2.0",
+  "description": "Evaluate your Moveworks agents with the Moveworks Eval API: confirm access, choose pretend data or the live system for each system a plugin talks to, write tests, run them, see why each failure happened and what to change, and check the grading.",
   "author": {
     "name": "Moveworks",
     "url": "https://www.moveworks.com"
@@ -9,20 +9,29 @@
   "homepage": "https://docs.moveworks.com/api-reference/alpha-eval-api/overview",
   "repository": "https://github.com/moveworks/skills",
   "license": "MIT",
-  "keywords": ["moveworks", "eval", "evaluation", "agents", "api"],
+  "keywords": [
+    "moveworks",
+    "eval",
+    "evaluation",
+    "agents",
+    "api"
+  ],
   "skills": "./skills/",
   "interface": {
     "displayName": "Moveworks Evals",
-    "shortDescription": "Evaluate your Moveworks agents, starting with the Eval API",
-    "longDescription": "A guided walkthrough from an access token to an eval report. It helps you write the eval config (which agent, who it runs for, which systems are simulated or real) and the test cases, validates everything with a dry run, starts the run, follows it, and explains the scores, failed checks, tool calls, and conversations.",
+    "shortDescription": "Evaluate your Moveworks agents with the Eval API, in plain conversation",
+    "longDescription": "Six skills that take you from a credential to results you can act on: setup (confirm access), environment (pretend data or the live system for each system a plugin talks to), write (tests, each a question and how it is graded), run, report (what the assistant did, what failed, what to change, plus a trace export), and calibrate (reword grading you disagree with).",
     "developerName": "Moveworks",
     "category": "Developer Tools",
-    "capabilities": ["Interactive", "Write"],
+    "capabilities": [
+      "Interactive",
+      "Write"
+    ],
     "websiteURL": "https://docs.moveworks.com/api-reference/alpha-eval-api/overview",
     "defaultPrompt": [
-      "Run a Moveworks eval on my agent",
-      "Turn my questions and expected answers into Eval API test cases",
-      "Read my latest Moveworks eval report"
+      "Connect me to the Moveworks Eval API",
+      "I want to test my plugin",
+      "Explain my latest Moveworks eval results"
     ]
   }
 }

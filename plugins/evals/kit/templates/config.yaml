@@ -1,0 +1,32 @@
+# Eval config: one per suite. It says which agent to test, who the test runs as, and what happens
+# to each connector the agent can reach while the test runs.
+# Fill in every <PLACEHOLDER>. eval.sh refuses to submit while any are left.
+
+title: <A NAME FOR THIS RUN>            # the label in reports and run lists
+
+requestor:                               # the person the simulated employee plays
+  name: <YOUR NAME>                      # use the token's user: conversations run as that user
+  email: <YOUR EMAIL>
+
+scoped_agent_id: <AGENT ID>              # the agent under test: the long code after /assistant/agents/
+                                         # in the agent's address in your browser
+
+# platform: hera                         # optional: hera (default) or minerva
+
+# One row per connector. A connector is the saved link from Moveworks to one outside system, set up
+# in Agent Studio. Each row makes one of two choices:
+#
+#   Simulated: calls go to a Moveworks simulator loaded with the test case's own data.
+#     - name: <any label>
+#       original_URL: <the connector's base URL, exactly as Agent Studio shows it>
+#       eval_URL: https://marketplace.moveworks.com/api/purple-suite/<simulator>
+#       mode: mocked
+#
+#   Real: calls go to the real system, with real data. Anything the agent writes is really written.
+#     - name: <any label>
+#       original_URL: <the connector's base URL>
+#       mode: as_is
+#
+# What happens to a connector with no row depends on your org. `eval.sh connectors` tells you.
+connector_map:
+  <ROWS FOR EACH CONNECTOR>

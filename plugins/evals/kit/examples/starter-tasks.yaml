@@ -1,5 +1,5 @@
 # Starter examples: four test cases that work against almost any assistant, with every connector left out
-# (use templates/config.yaml as is, with its placeholder row). They test behavior, not your data:
+# (use any config that passes a dry run. If the agent needs no connector, see "When no connector should be used at all" in reference/connectors.md). They test behavior, not your data:
 # answering, admitting when nothing matches, following up, and not inventing facts.
 # Replace <YOUR NAME> and <YOUR EMAIL> with the token's user before running.
 # They ask for nothing that triggers built-in actions (tickets, password resets, handoffs).
