@@ -30,6 +30,27 @@ Read `<KIT>/reference/basics.md` first.
 
 To try a single test, copy it into a suite of its own with the same config and run that.
 
+## The same tests on another agent
+
+```
+Where is the other agent?
+├── Same org, and it talks to the same systems
+│     → ask for the link to that agent and take the ID from it. Nothing is copied:
+│         bash <KIT>/eval.sh dry-run <suite> --agent <agent id>
+│         bash <KIT>/eval.sh start <suite> --agent <agent id>
+│       Always name the agent in the summary before the yes, and again when you report, because
+│       both runs carry the same title.
+├── Same org, different systems
+│     → it needs its own setup. Make a second set of tests through `environment`, then copy the
+│       test files into it. Tell the user the two copies will drift if only one is edited.
+└── A different org
+      → connect to that org first (`setup`), then the same as "different systems". A dry run that
+        passed in one org says nothing about another: orgs differ in what they check.
+```
+
+Never put two agents' results side by side unless both runs used the same test files. If a test
+was edited between the runs, say which, because that pair of scores is not comparable.
+
 ## When the run itself goes wrong
 
 A run that completed worked, even if every test failed. That is a result, and `report` explains

@@ -12,9 +12,10 @@ pretend systems that config chose.
 
 ## What a test is, to the user
 
-Two things: **the question**, and **how it is graded**. Always present a test that way, never
-as a file:
+Three things: **who is asking**, **the question**, and **how it is graded**. Always present a
+test that way, never as a file:
 
+> **Who.** An employee with 12 vacation days. Says yes if asked to confirm. Stops once it is booked.
 > **Question.** "I need March 3 to 5 off."
 > **Graded on.**
 > 1. Says the request was submitted for March 3 to March 5.
@@ -30,6 +31,32 @@ as a file:
    Always stop here. One test is cheap to correct. Two hundred are not.
 3. **Write the rest the same way**, then show a count and the three you are least sure of.
 4. **Dry run**: `bash <KIT>/eval.sh dry-run <suite>`. Fix what it reports yourself.
+
+## Writing the employee
+
+An AI plays the employee for the whole conversation, from a prompt you write. The assistant often
+asks something back before it acts, and the prompt is the only thing that answers. Always write
+these four parts, in this order:
+
+```
+1. Who they are            → one sentence. Their name and role come from the records you seed.
+2. What they want          → the goal, with every detail the assistant may ask for (dates, ids, amounts).
+                             A detail missing here gets invented by the simulated employee.
+3. How they answer         → "Answer questions briefly from the details above."
+   ├── The test expects the action to happen     → "Say yes when asked to confirm."
+   ├── The test expects the employee to back out → "Say no when asked to confirm."
+   └── The test is about the assistant asking    → leave the detail out of the opening line,
+                                                    keep it in part 2, so it is given only when asked.
+4. When they stop          → "Stop once <the goal> is done or the assistant says it cannot do it."
+                             Without this the conversation runs until it times out.
+```
+
+Always write the opening line too, word for word as the user gave it. Without one the simulated
+employee phrases the question itself, and the same test asks something different on every run.
+
+**Pin the date whenever a question or a record uses a relative day** ("today", "next Friday",
+"this week"). Set `frozen_time` to one timestamp and use the same one in every test of the set.
+Otherwise the test means something different each day it runs, and passes or fails by the calendar.
 
 ## Turning an expected answer into criteria
 

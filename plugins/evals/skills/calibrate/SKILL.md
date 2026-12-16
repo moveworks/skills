@@ -9,16 +9,28 @@ Ends when every criterion the user disputed is reworded, approved and rerun.
 Read `<KIT>/reference/basics.md` first. A run with a saved report must exist.
 
 Tell the user once: the judge is a model that Moveworks picks, and it marks exactly what a
-criterion says. It gives no reasons. So the only thing that can change is the criterion's wording.
+criterion says. It gives no reasons. So for a judge criterion the only thing that can change is
+its wording.
 
 ## 1. Get the user's verdicts
 
-Show 20 graded criteria, one per message: all the failed ones first (at most 10), then passed
-ones spread across labels. For each show the question, the assistant's reply, the criterion, and
-the judge's verdict. Ask "Do you agree?" When they do not, ask why in one sentence. If the user
-already named the grades they disagree with, start from those and skip to step 3.
+Never choose for the user what they review. Show every test in the run as one numbered list:
+the question, passed or failed, and how many criteria failed. Take the passed and failed totals
+from `bash <KIT>/eval.sh report <run id>`, never from counting rows yourself: a miscount in the
+first message costs the user's trust in everything after it. Then ask: "Which ones do you want to
+look at? Give me numbers, say 'the failed ones', or say 'pick for me'."
 
-Twenty, because fewer hides a pattern and more loses the user.
+```
+What did they answer?
+├── Numbers, or a group ("the failed ones", "the booking ones") → go through exactly those.
+├── "Pick for me" → 20 criteria: every failed one first (at most 10), then passed ones spread
+│                   across labels. Twenty, because fewer hides a pattern and more loses the user.
+└── They already named the grades they disagree with → start from those and skip to step 3.
+```
+
+Go through the chosen criteria one per message. For each show the question, what the assistant
+said and did, the criterion, and the verdict. Ask "Do you agree?" When they do not, ask why in
+one sentence.
 
 ## 2. Say the agreement, as a count
 
@@ -29,6 +41,16 @@ Twenty, because fewer hides a pattern and more loses the user.
 Read the conversation, then walk this:
 
 ```
+Which kind of check is it?
+├── A data check (it compared a count or a value in the records afterwards)
+│     The judge is not involved, so rewording does nothing. Show expected and found, then:
+│     ├── The expected value is wrong for this test            → fix the expected value.
+│     ├── It counts the wrong records (wrong table, date, id)  → fix the query, and say in one
+│     │                                                          sentence what it counts now.
+│     └── The check is right and the records really differ     → change nothing. This is the result.
+├── A tool check → the fix is the list of expected tools, never wording.
+└── A judge criterion → walk the tree below.
+
 Why did the user and the judge differ?
 ├── The criterion names no value ("gives the correct balance")      → write the value in.
 ├── The criterion holds two or more facts                            → one fact per criterion.

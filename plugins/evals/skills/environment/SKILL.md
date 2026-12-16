@@ -75,7 +75,7 @@ Did it pass?
 ├── Yes → tell the user what is set up, in their words: which systems are pretend, which are live.
 │         Then tell them the lines the script printed under "not checked here". Never drop these:
 │         a passing check does not prove the right pretend system was chosen.
-└── No  → the script prints each problem, a fix, and often the row at fault.
+└── No  → the script prints each problem and a fix, and names the row at fault when it can tell.
     ├── The fix needs no new information (a missing key, a wrong word, two rows for one system)
     │     → fix it and rerun. Do not tell the user.
     └── The fix needs something only the user has (an address that matched nothing)

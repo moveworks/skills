@@ -16,7 +16,7 @@ cases never affect each other. A task file holds many test cases, separated by a
 | Id | `goal_id` | yes | A short name, unique across the whole run. |
 | The clock | `frozen_time` | no | Pins "now", for questions about "today" or "next week". A timestamp with an offset, such as `2026-01-15T09:00:00-08:00`. Use the same one in every test case of a run. |
 | Starting records | `import_data.collections` | yes, at least one record | What the simulators hold when the conversation starts. |
-| The employee | `user_agent.user_agent_prompt` | yes | Who they are, what they want, how they answer follow-up questions, and when they stop. |
+| The employee | `user_agent.user_agent_prompt` | yes | Who they are, what they want, how they answer follow-up questions, and when they stop. The `write` skill has the four parts. |
 | Opening lines | `user_agent.user_turns[].utterance` | no | Exact lines sent first, in order. Leave out to let the simulated employee phrase it. |
 | Checks | `graders` | yes, at least one judge check | How the conversation is marked. |
 
@@ -81,8 +81,8 @@ tools returned. It does not know what a correct answer is unless the line says s
   showing an internal id.
 - Start every line with a label and a colon, such as `Correctness:`. The report scores each
   label. If any line in any file has a label, every line in every file needs one.
-- Avoid lines that depend on taste, such as "is concise", unless the user really wants them. They
-  are where people and the judge disagree most. The `calibrate` skill finds and fixes these.
+- Never write a line that depends on taste, such as "is concise", unless the user asked for it by
+  name. These are where people and the judge disagree most. The `calibrate` skill finds and fixes these.
 - With a real connector the exact answer cannot be fixed in advance. Check behavior instead: "cites
   an article", "says it could not find one", "does not invent a number".
 

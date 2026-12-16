@@ -10,6 +10,7 @@
 #   eval.sh new SUITE                    create SUITE/ with a config template and a tasks/ folder
 #   eval.sh dry-run SUITE                check the config and every task file. Starts no run
 #   eval.sh start SUITE                  check, then start the run; prints the run id
+#     add --agent AGENT_ID to either one to send the same suite to another agent in the same org
 #   eval.sh status RUN_ID [--wait]       where the run is; --wait follows it to the end
 #   eval.sh warnings RUN_ID              what the run reported about connectors, once it has started
 #   eval.sh report RUN_ID                fetch the report and print a summary
@@ -199,8 +200,12 @@ unlisted_connectors() {
   if jq -e '[.warnings[]?.message] | any(test("does not list are not mocked"))' <<< "$BODY" > /dev/null; then echo real; else echo off; fi
 }
 
-submit() {  # submit dry|run SUITE
-  local kind=$1 dir config out file left ids=() body
+submit() {  # submit dry|run SUITE [--agent AGENT_ID]
+  local kind=$1 dir config out file left ids=() body content agent=
+  if [[ "${3:-}" == --agent ]]; then
+    agent=${4:-}
+    [[ "$agent" =~ ^[0-9a-fA-F]{8}(-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}$ ]] || die "--agent needs an agent ID, the code after /assistant/agents/ in the agent's address"
+  fi
   dir=$(suite_dir "${2:-}")
   config=$dir/config.yaml
   [[ -f "$config" ]] || die "there is no $config yet"
@@ -219,7 +224,15 @@ submit() {  # submit dry|run SUITE
     [[ "$STATUS" == 201 ]] || { echo "The upload of $file failed."; explain_access; exit 1; }
     ids+=("$(jq -r '.id' <<< "$BODY")")
   done
-  body=$(jq -n --rawfile content "$config" --argjson validate "$([[ $kind == dry ]] && echo true || echo false)" \
+  content=$(cat "$config")
+  if [[ -n "$agent" ]]; then
+    # Same tests and same systems, a different agent: only the agent line changes, and only in what is sent.
+    grep -q '^scoped_agent_id:' "$config" || die "$config has no scoped_agent_id line to replace"
+    content=$(sed -E "s|^scoped_agent_id:.*|scoped_agent_id: $agent|" "$config")
+    printf '%s\n' "$agent" > "$out/agent"
+    log "using agent $agent in place of the one in the config"
+  fi
+  body=$(jq -n --arg content "$content" --argjson validate "$([[ $kind == dry ]] && echo true || echo false)" \
     '{eval_config: {content: $content}, task_files: ($ARGS.positional | map({file_id: .})), on_invalid_task: "ON_INVALID_TASK_REJECT_RUN"}
      + (if $validate then {validate_only: true} else {} end)' --args "${ids[@]}")
   printf '%s\n' "$body" > "$out/request.json"
@@ -313,7 +326,7 @@ report() {
 calls() {
   fetch_report "$1"
   jq -r '
-    [.tasks[] | . as $t | (.conversation.turns // [])[] | (.trajectory.tool_calls // []) | group_by(.call_id) | map(last)[] |
+    [.tasks[] | . as $t | (.conversation.turns // [])[] | (.trajectory.tool_calls // []) | group_by(.call_id) | map(last) | sort_by(.requested_at)[] |
       {task: $t.task_id, tool: .tool.name,
        went: (if (.connectors // []) | length == 0 then "not recorded"
               else ([.connectors[] | "\(.mode | sub("CONNECTOR_MODE_"; "") | if . == "MOCKED" then "simulator" else "REAL SYSTEM" end) (\(.name))"] | join(", ")) end),
@@ -334,8 +347,8 @@ transcript() {
     "\n=== \(.task_id) ===",
     ((.conversation.turns // [])[] |
       (if .user.content then "USER: \(.user.content)" else empty end),
-      ((.trajectory.tool_calls // []) | group_by(.call_id) | map(last)[] |
-        "  TOOL \(.tool.name)\(if (.connectors // []) | length > 0 then " [\(.connectors[0].mode | sub("CONNECTOR_MODE_"; "") | ascii_downcase)]" else "" end) sent=\(.arguments | tostring | .[0:300])\n    got=\((.error // .output) | tostring | .[0:500])"),
+      ((.trajectory.tool_calls // []) | group_by(.call_id) | map(last) | sort_by(.requested_at)[] |
+        "  TOOL \(.tool.name)\(if (.connectors // []) | length > 0 then " [\(.connectors[0].mode | sub("CONNECTOR_MODE_"; "") | ascii_downcase)]" else "" end) sent=\(.arguments | tostring | .[0:300])\n    \(if .error then "ERROR" else "got" end)=\((.error // .output) | tostring | .[0:500])"),
       ((.assistant.messages // [])[] | "ASSISTANT: \(.content)"))' "$REPORT"
 }
 
@@ -484,8 +497,8 @@ case "$cmd" in
     cp "$KIT/templates/config.yaml" "$EVAL_WORK/$name/config.yaml"
     echo "Created $EVAL_WORK/$name with a config template to fill in." ;;
   connectors) connectors "$@" ;;
-  dry-run) submit dry "${1:-}" ;;
-  start) submit run "${1:-}" ;;
+  dry-run) submit dry "${1:-}" "${2:-}" "${3:-}" ;;
+  start) submit run "${1:-}" "${2:-}" "${3:-}" ;;
   status) status "${1:-}" "${2:-}" ;;
   warnings)
     api GET "$BASE/eval_runs/${1:?give a run id}"
