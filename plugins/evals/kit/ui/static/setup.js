@@ -27,7 +27,7 @@ function pageSetup() {
           <div class="field"><label for="f-rname">Name</label><input class="input" id="f-rname" value="${esc(c.requestor?.name || "")}"></div>
           <div class="field"><label for="f-remail">Email</label><input class="input" id="f-remail" type="email" value="${esc(c.requestor?.email || "")}"></div></div></div>
           <div class="card-foot"><span class="conn-status grow"><span class="dot ${auth}"></span><span title="${esc(S.auth.message || "")}">${esc(S.auth.message || "Connection not checked yet")}</span></span>
-            <button type="button" class="btn sm" data-act="auth">${ico("refresh")}Task connection</button></div>
+            <button type="button" class="btn sm" data-act="auth">${ico("refresh")}Test connection</button></div>
         </div></section>
 
       <section class="setsec"><div class="about"><h2>Systems your agent uses</h2><p>List every system the agent's plugins call. Anything missing here is cut off during the run, and the tasks that need it fail.</p>
