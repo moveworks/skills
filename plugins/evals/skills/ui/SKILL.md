@@ -1,6 +1,6 @@
 ---
 name: ui
-description: Open the Moveworks Evals window, a local app that shows a set of tests, its runs, why each test failed, and what changed since the last run, and lets the user edit tests and start runs with buttons. Use when someone asks to "open the evals app", "show my results in a window", "see this in a UI", "open the dashboard", or "stop the window". Also offer it once, after the first report of a session.
+description: Open the Moveworks Evals window, a local app that shows every set of tests in the work folder, their runs, why each test failed, and what changed since the last run, and lets the user edit tests, start runs and create new sets with buttons. Use when someone asks to "open the evals app", "show my results in a window", "see this in a UI", "open the dashboard", or "stop the window". Also offer it once, after the first report of a session.
 ---
 
 # UI
@@ -17,17 +17,18 @@ chat appears in the window within seconds, and a test edited in the window is th
 
 1. `bash <KIT>/eval.sh overview`. The window needs only two things, so ignore the overview's
    "Next step" here: the user asked for the window, not for the next eval step.
-   - **A suite.** None → do `environment` first. Several → use the one the user named or worked
-     on this session; otherwise the one with the latest run; ask only if none has a run. A suite
-     with no runs opens an empty window, which reads as broken.
+   - **A suite.** None → do `environment` first. The window lists every suite in the work
+     folder, so never ask which one. The user named one or worked on one this session → pass it
+     with `--suite`, and the window opens on it. Otherwise leave `--suite` out: the window opens
+     on Home, which lists them all.
    - **A login.** The Access line says both `private key: missing` and `token: missing` → do
      `setup` first. Anything else is enough: the window checks the login itself and tells the
      user in plain words if it fails.
-2. Start it with that suite:
+2. Start it:
 
    ```bash
-   bash <KIT>/ui/start.sh --suite <suite>                                       # macOS, Linux
-   powershell -NoProfile -ExecutionPolicy Bypass -File <KIT>\ui\start.ps1 -Suite <suite>   # Windows
+   bash <KIT>/ui/start.sh [--suite <suite>]                                       # macOS, Linux
+   powershell -NoProfile -ExecutionPolicy Bypass -File <KIT>\ui\start.ps1 [-Suite <suite>]   # Windows
    ```
 
    On Windows, always run it exactly that way. `-ExecutionPolicy Bypass` on the command line
@@ -41,8 +42,8 @@ chat appears in the window within seconds, and a test edited in the window is th
 Last line starts with...
 ├── OPEN <link>       → it is running and opened a browser tab. That line is the confirmation;
 │                       don't open or fetch the link yourself. Say: "Your results for <suite, in
-│                       plain words> are open in your browser. If no tab appeared, open this
-│                       link: <link>". Stop.
+│                       plain words, or "your tests" without --suite> are open in your browser.
+│                       If no tab appeared, open this link: <link>". Stop.
 ├── NEEDS_RUNTIME     → ask exactly this, and wait:
 │                       "I can download a small free program (Node, about 30 MB, from nodejs.org)
 │                       into your user folder to show your results in a window. It doesn't need
@@ -100,8 +101,16 @@ Each of these turns a convenience into a security incident on a managed computer
 
 ## While the window is open
 
-- When the user quotes the window, use its words back: it says **check** for one criterion,
-  **Simulated** for pretend and **Real system** for live.
+- The window uses the Eval API's words, so the user can match it to the docs: **suite** for a set
+  of tests, **task** for a test, **check** for a criterion, **dry run** for a check of the files,
+  **seed data** for starting records, **Simulated** for pretend and **Existing system** for live.
+  When the user quotes the window, use its words back.
+- Buttons for work only you can do (Replace key, Connect another org, drafting tasks, turning a
+  file into tasks, shared seed data) give the user a sentence to paste to you. Treat it as a
+  request to the matching skill: `setup` for keys and orgs, `write` for tasks and seed data.
+  Each work folder signs in to one org, so another org gets its own work folder, with its own
+  `EVAL_STATE_DIR` in that folder's `settings`. The window shows `EVAL_ORG` from `settings` as
+  the org's name; without it, the domain of the user's email.
 - The user's thumbs on the judge are saved in `<suite>/app.json` under `calibration`, each with
   the run, the test, the criterion and an optional note. When the user says the grading is wrong,
   read those marks and give them to `calibrate` as the grades the user already disputed.

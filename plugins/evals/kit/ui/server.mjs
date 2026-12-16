@@ -5,12 +5,20 @@
 //
 // It reads and writes the same files as eval.sh and token.sh:
 //   <work>/settings                  EVAL_HOST and EVAL_STATE_DIR, written by `eval.sh connect`
+//                                    and EVAL_ORG, optional: the org's name in the window
 //   <work>/<suite>/config.yaml       the suite's config
 //   <work>/<suite>/tasks/*.yaml      its tests
 //   <work>/<suite>/runs/<time>-run/  request.json, response.json, run_id, status.json, report.json,
 //                                    plus inputs/ (a copy of what was sent) and meta.json when this app started it
-//   <work>/<suite>/app.json          this app's own data: the agent's label and your marks on the judge
+//   <work>/<suite>/app.json          this app's own data: the suite's name and what it covers, the agent's
+//                                    label, your marks on the judge, the defaults for new tasks
+//                                    (`defaults`), and drafted tasks nobody has reviewed yet (`to_review`)
 //   <state dir>/private_key.pem, credential.json, token   the login (default ~/.moveworks/eval_api)
+//
+// The window shows every suite in the work folder; --suite picks the one it opens on.
+// A suite's version goes up with the first change to its config or tasks after a run. Each run
+// records the SHA-256 of the suite as it was when the run started, in meta.json (`suite_hash`), or
+// is hashed from its inputs/ copy.
 //
 // The login stays in this process. The page gets a session key in its link and sends it on every
 // request. The helper listens on 127.0.0.1 only and checks Host and Origin.
@@ -38,6 +46,12 @@ const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/
 const ISSUE_RE = /^(?<file>[^#\s]+)?(?:#(?<task>\S+))?\s*(?<code>ISSUE_CODE_[A-Z_]+)(?:\s+at\s+(?<path>\S+))?(?:\s*\(line (?<line>\d+)(?:, column (?<col>\d+))?\))?\s*(?<rest>.*)$/;
 const SCHEMA = yaml.CORE_SCHEMA; // no timestamps or other surprises: values round-trip as written
 const PAGE = new Map(); // index.html and static/*, read once at start after the MANIFEST check
+const REGIONS = {
+  "api.moveworks.ai": "United States", "api.prod3.us.moveworks.com": "United States, prod 3",
+  "api.prod4.us.moveworks.com": "United States, prod 4", "api.am-ca-central.moveworks.ai": "Canada",
+  "api.am-eu-central.moveworks.ai": "Europe", "api.am-ap-southeast.moveworks.ai": "Asia Pacific",
+  "api.uk.moveworks.com": "United Kingdom", "api.jp.moveworks.com": "Japan", "api.moveworksgov.ai": "US Government",
+};
 
 // ---------- small helpers ----------
 const args = parseArgs(process.argv.slice(2));
@@ -80,6 +94,15 @@ const loadOne = (text) => yaml.load(text, { schema: SCHEMA });
 const dumpDocs = (docs) => docs.map((d) => yaml.dump(d, { schema: SCHEMA, lineWidth: 100, noRefs: true })).join("---\n");
 // Local time, as eval.sh names its folders: 20261215-183000.
 const stamp = (d = new Date(), z = (n) => String(n).padStart(2, "0")) => `${d.getFullYear()}${z(d.getMonth() + 1)}${z(d.getDate())}-${z(d.getHours())}${z(d.getMinutes())}${z(d.getSeconds())}`;
+// One hash for a suite's content: config.yaml, then each task file by name. Line endings don't count.
+function suiteHash(files) {
+  const h = crypto.createHash("sha256");
+  for (const [name, text] of files) h.update(`${name}\n${String(text ?? "").replace(/\r/g, "")}\n`);
+  return h.digest("hex");
+}
+const byName = (a, b) => (a < b ? -1 : a > b ? 1 : 0);
+const slug = (name) => String(name).toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 60);
+const frozen = (date) => `${date}T09:00:00Z`;
 function setting(work, key) {
   const t = readText(path.join(work, "settings"));
   if (!t) return null;
@@ -219,6 +242,8 @@ class Suite {
     fs.mkdirSync(path.join(root, "tasks"), { recursive: true });
     fs.mkdirSync(path.join(root, "runs"), { recursive: true });
   }
+  get id() { return path.basename(this.root); }
+  get name() { return this.app().name || this.config()?.title || this.id; }
   get configPath() { return path.join(this.root, "config.yaml"); }
   configRaw() { return readText(this.configPath) || ""; }
   config() {
@@ -232,10 +257,73 @@ class Suite {
       const raw = readText(p) || "";
       let docs = [], error = null;
       try { docs = loadDocs(raw); } catch (e) { error = String(e.message || e); }
-      return { name: path.basename(p), raw, error, tasks: docs.map((d, index) => ({ index, ...d })) };
+      const review = new Set(this.app().to_review || []);
+      return { name: path.basename(p), raw, error, tasks: docs.map((d, index) => ({ index, ...d, ...(review.has(d.goal_id) ? { drafted: true } : {}) })) };
     });
   }
+  tasks() { return this.filesState().flatMap((f) => f.tasks); }
+  contentHash() {
+    return suiteHash([["config.yaml", this.configRaw()], ...this.taskFiles().map((p) => [path.basename(p), readText(p)])]);
+  }
+  // Drafted tasks the user hasn't reviewed: goal ids in app.json, kept only while the task exists.
+  toReview() {
+    const ids = new Set(this.tasks().map((t) => t.goal_id));
+    return (this.app().to_review || []).filter((id) => ids.has(id));
+  }
+  approveAll() { const a = this.app(); delete a.to_review; this.saveApp(a); }
+  // The date every task pins, when they all pin the same one.
+  commonDate() {
+    const ds = [...new Set(this.tasks().map((t) => String(t.frozen_time || "").slice(0, 10)))];
+    return ds.length === 1 && /^\d{4}-\d{2}-\d{2}$/.test(ds[0]) ? ds[0] : "";
+  }
+  defaults() {
+    const d = this.app().defaults || {};
+    return { person: d.person || "", date: d.date ?? this.commonDate(), seedNote: this.seedNote() };
+  }
+  // Saves the defaults. A new date goes into every task that pins none or the old one; clearing it
+  // takes the old one out again. A task with a date of its own keeps it.
+  saveDefaults({ person, date }) {
+    const old = this.defaults().date;
+    date = String(date || "").trim();
+    if (date && !/^\d{4}-\d{2}-\d{2}$/.test(date)) throw new UserError("The date must look like 2027-01-13");
+    if (date !== old) {
+      for (const p of this.taskFiles()) {
+        const raw = readText(p);
+        let docs;
+        try { docs = loadDocs(raw); } catch { continue; } // a broken file is left for the user to fix
+        let changed = false;
+        docs = docs.map((d) => {
+          const mine = !d.frozen_time || (old && d.frozen_time === frozen(old));
+          if (!mine) return d;
+          const { goal_id, frozen_time, ...rest } = d;
+          if (date) { changed = true; return { goal_id, frozen_time: frozen(date), ...rest }; }
+          if (frozen_time) { changed = true; return { goal_id, ...rest }; }
+          return d;
+        });
+        if (changed) writeAtomic(p, dumpDocs(docs));
+      }
+    }
+    const a = this.app();
+    a.defaults = { person: String(person || "").trim(), date };
+    this.saveApp(a);
+  }
+  // Records that are in every task, word for word.
+  seedNote() {
+    const tasks = this.tasks();
+    if (!tasks.length) return "No tasks yet";
+    let shared = null;
+    for (const t of tasks) {
+      const mine = new Set();
+      for (const [coll, recs] of Object.entries(t.import_data?.collections || {})) for (const r of recs || []) mine.add(`${coll}\u0000${JSON.stringify(r)}`);
+      shared = shared ? new Set([...shared].filter((x) => mine.has(x))) : mine;
+    }
+    if (!shared.size) return "None yet. Each task has its own records.";
+    const colls = [...new Set([...shared].map((x) => x.split("\u0000")[0]))];
+    return `${shared.size} record${shared.size === 1 ? "" : "s"} in every task (${colls.join(", ")})`;
+  }
   saveTask(file, original, task) {
+    task = { ...task };
+    delete task.drafted;
     if (!FILE_RE.test(file)) throw new UserError("File names can use letters, numbers, dots, dashes and underscores, and end in .yaml");
     if (!String(task.goal_id ?? "").trim()) throw new UserError("Every test needs a short id (goal_id)");
     const p = path.join(this.root, "tasks", file);
@@ -244,6 +332,12 @@ class Suite {
     const i = original ? docs.findIndex((d) => d.goal_id === original) : -1;
     if (i >= 0) docs[i] = task; else docs.push(task);
     writeAtomic(p, dumpDocs(docs));
+    // Saving a drafted task in the window counts as reviewing it.
+    const a = this.app();
+    if (a.to_review?.some((id) => id === original || id === task.goal_id)) {
+      a.to_review = a.to_review.filter((id) => id !== original && id !== task.goal_id);
+      this.saveApp(a);
+    }
   }
   deleteTask(file, goalId) {
     if (!FILE_RE.test(file)) throw new UserError("Bad file name");
@@ -305,17 +399,28 @@ class Suite {
       const req = readJson(path.join(d, "request.json"));
       try { inputs.config = loadOne(req?.eval_config?.content || "") || null; } catch { /* ignore */ }
     }
-    return { id, source: meta.source || "agent", status, report, inputs, dir: path.relative(this.root, d) };
+    return { id, source: meta.source || "agent", status, report, inputs, dir: path.relative(this.root, d), hash: this.runHash(d, meta) };
+  }
+  // The suite as it was when the run started: recorded by this app, or hashed from the inputs/ copy
+  // eval.sh makes of the whole suite. Runs with neither have no version.
+  runHash(d, meta) {
+    if (meta.suite_hash) return meta.suite_hash;
+    const inp = path.join(d, "inputs");
+    if (meta.source === "app" && meta.goal_ids?.length) return null; // only some of the tasks were copied
+    if (!exists(inp) || !exists(path.join(inp, "config.yaml"))) return null;
+    const names = fs.readdirSync(inp).filter((n) => FILE_RE.test(n) && n !== "config.yaml").sort(byName);
+    return suiteHash([["config.yaml", readText(path.join(inp, "config.yaml"))], ...names.map((n) => [n, readText(path.join(inp, n))])]);
   }
   runsState() {
     const rs = [...this.runDirs()].map(([id, d]) => this.runState(id, d)).filter((r) => r.status);
     const created = (r) => r.status?.lifecycle?.created_at || "";
-    return rs.sort((a, b) => created(b).localeCompare(created(a)));
-  }
-  signature() {
-    const parts = [];
-    for (const p of walk(this.root)) { const s = fs.statSync(p); parts.push(`${p}:${s.mtimeMs}:${s.size}`); }
-    return parts.sort().join("\n");
+    rs.sort((a, b) => created(a).localeCompare(created(b)));
+    // Versions: each new content hash, oldest first, is the next number.
+    const seen = new Map();
+    for (const r of rs) { if (r.hash && !seen.has(r.hash)) seen.set(r.hash, seen.size + 1); r.version = r.hash ? seen.get(r.hash) : null; }
+    const now = this.contentHash(), latest = [...rs].reverse().find((r) => r.hash);
+    this.versionInfo = !latest ? { version: 1, edited: false } : now === latest.hash ? { version: latest.version, edited: false } : { version: seen.size + 1, edited: true };
+    return rs.reverse();
   }
 }
 
@@ -341,6 +446,39 @@ class App {
     this.clients = new Set();
     this.catalogCache = null;
     this.lastPoll = new Map();
+    this.checkedAt = null;
+  }
+  suites() { return findSuites(this.work).sort((a, b) => byName(path.basename(a), path.basename(b))).map((d) => (d === this.suite.root ? this.suite : new Suite(d))); }
+  findSuite(id) {
+    const s = this.suites().find((x) => x.id === id);
+    if (!s) throw new UserError(`There is no suite called ${id}`);
+    return s;
+  }
+  // The suite that holds a run, or the open one for a run it doesn't know yet.
+  suiteOfRun(id) { return this.suites().find((x) => x.runDirs().has(id)) || this.suite; }
+  // Each work folder signs in to one org, with one login.
+  connection() {
+    const cred = readJson(this.auth.credFile) || readJson(path.join(this.auth.dir, "identity.json")) || {};
+    const host = this.auth.host.replace(/^https:\/\//, "");
+    const email = cred.user_email || null;
+    return { id: setting(this.work, "EVAL_ORG") || email?.split("@")[1] || "Your org", region: REGIONS[host] || host,
+      user: cred.user_name || null, email, ok: this.auth.ok !== false, message: this.auth.message, checked: this.checkedAt };
+  }
+  summary(suite, runs = suite.runsState()) {
+    const last = runs[0];
+    const tasks = suite.tasks();
+    let passed = null, total = null;
+    if (last?.report) {
+      const ts = last.report.tasks || [];
+      passed = ts.filter((t) => (!t.status || t.status === "TASK_STATUS_COMPLETED") && (t.graders || []).length && t.graders.every((g) => g.status === "GRADER_STATUS_PASSED")).length;
+      total = last.report.summary?.tasks?.total ?? ts.length;
+    }
+    const cfg = suite.config(), app = suite.app();
+    return { id: suite.id, name: suite.name, about: app.about || "", conn: this.connection().id, ...suite.versionInfo,
+      tasks: tasks.length, toReview: suite.toReview().length, agent: app.agent_label || cfg?.title || null, runs: runs.length,
+      defaults: suite.defaults(),
+      last: last ? { id: last.id, title: last.status?.metadata?.title || null, at: last.status?.lifecycle?.created_at || null, status: last.status?.lifecycle?.status || null,
+        error: last.status?.lifecycle?.error || null, version: last.version, passed, total } : null };
   }
   notify(what, extra = {}) {
     this.version += 1;
@@ -348,31 +486,70 @@ class App {
     for (const res of this.clients) res.write(`event: changed\ndata: ${data}\n\n`);
   }
   state() {
+    // The open suite's folder was deleted or renamed: open the one worked on last instead.
+    if (!exists(this.suite.root)) {
+      const left = findSuites(this.work).sort((a, b) => newestMtime(b) - newestMtime(a));
+      if (!left.length) throw new UserError("There are no suites in this work folder anymore. Ask your coding agent to create one.");
+      this.suite = new Suite(left[0]);
+    }
     const cfg = this.suite.config();
     const app = this.suite.app();
+    const conn = this.connection();
+    const all = this.suites().map((x) => [x, x.runsState()]);
+    const runs = all.find(([x]) => x === this.suite)?.[1] || this.suite.runsState();
+    // Runs of other suites carry only what the All runs list shows: no inputs, and each task's verdicts.
+    const slim = (r) => ({ id: r.id, source: r.source, version: r.version, status: r.status, inputs: null,
+      report: r.report ? { summary: r.report.summary, tasks: (r.report.tasks || []).map((t) => ({ task_id: t.task_id, status: t.status, graders: (t.graders || []).map((g) => ({ status: g.status, score: g.score })), metrics: t.metrics })) } : null });
     return {
       workspace: this.suite.root,
       version: this.version,
       auth: { mode: this.auth.mode, ok: this.auth.ok, message: this.auth.message, subject: this.auth.subject },
-      agent: { label: app.agent_label || cfg?.title || null, scoped_agent_id: cfg?.scoped_agent_id || null, org: cfg?.source_org || null },
+      agent: { label: app.agent_label || cfg?.title || null, scoped_agent_id: cfg?.scoped_agent_id || null, org: conn.id },
       config: cfg,
       config_raw: this.suite.configRaw(),
       files: this.suite.filesState(),
-      runs: this.suite.runsState(),
+      runs,
       calibration: app.calibration || {},
       poll_seconds: POLL_SECONDS,
+      suite: this.summary(this.suite, runs),
+      suites: all.map(([x, rs]) => this.summary(x, rs)),
+      allRuns: all.flatMap(([x, rs]) => rs.map((r) => ({ suite: x.id, suiteName: x.name, conn: conn.id, agent: x.app().agent_label || x.config()?.title || null, run: slim(r) }))),
+      connections: [conn],
     };
+  }
+  switchSuite(id) {
+    this.suite = this.findSuite(id);
+    this.notify("suite");
+  }
+  // A new suite: the folder `eval.sh new` makes, plus its name and what it covers in app.json.
+  createSuite({ name, about }) {
+    name = String(name || "").trim();
+    if (!name) throw new UserError("Give the suite a name");
+    const base = slug(name) || "suite";
+    let id = base;
+    for (let n = 2; exists(path.join(this.work, id)); n++) id = `${base}-${n}`;
+    const root = path.join(this.work, id);
+    const template = readText(path.join(HERE, "..", "templates", "config.yaml")) || "";
+    fs.mkdirSync(path.join(root, "tasks"), { recursive: true });
+    fs.mkdirSync(path.join(root, "runs"), { recursive: true });
+    fs.writeFileSync(path.join(root, "config.yaml"), template.replace("<A NAME FOR THIS RUN>", name.replace(/[\r\n]/g, " ")));
+    const suite = new Suite(root);
+    suite.saveApp({ name, about: String(about || "").trim(), calibration: {} });
+    this.suite = suite;
+    this.notify("suite");
+    return { ok: true, id };
   }
   async checkAuth() {
     try {
       if (!this.auth.mode) throw new UserError("No login found. Ask your coding agent to connect you to the Eval API (the setup skill).");
       await this.api.call("GET", "/eval_runs", { query: { limit: 1 } });
-      this.auth.ok = true; this.auth.message = "Connected";
+      this.auth.ok = true; this.auth.message = "Connected"; this.checkedAt = new Date().toISOString();
     } catch (e) {
       this.auth.ok = false;
       if (e instanceof ApiError) {
         this.auth.message = { 401: "The login was rejected or has expired.", 403: "This user lacks access to the Eval API.", 404: "The Eval API isn't on for this org, or the data center is wrong." }[e.status] || `HTTP ${e.status}`;
       } else this.auth.message = e.message;
+      this.checkedAt = new Date().toISOString();
     }
     this.notify("auth");
     return { ok: this.auth.ok, message: this.auth.message };
@@ -418,24 +595,25 @@ class App {
       fs.writeFileSync(path.join(out, "inputs", "config.yaml"), cfgRaw);
       for (const f of files) fs.writeFileSync(path.join(out, "inputs", f.name), f.text);
       writeJson(path.join(out, "status.json"), resp);
-      writeJson(path.join(out, "meta.json"), { source: "app", goal_ids: goalIds || null });
+      writeJson(path.join(out, "meta.json"), { source: "app", goal_ids: goalIds?.length ? goalIds : null, suite_hash: this.suite.contentHash() });
       this.lastPoll.set(id, Date.now());
       this.notify("runs", { run: id });
     }
     return { ok: true, status, body: resp };
   }
   async refresh(id, force = false) {
-    if (!force && Date.now() - (this.lastPoll.get(id) || 0) < POLL_SECONDS * 1000) return this.suite.runState(id, this.suite.runDir(id));
+    const suite = this.suiteOfRun(id);
+    if (!force && Date.now() - (this.lastPoll.get(id) || 0) < POLL_SECONDS * 1000) return suite.runState(id, suite.runDir(id));
     this.lastPoll.set(id, Date.now());
     const [, status] = await this.api.call("GET", `/eval_runs/${id}`);
-    const d = this.suite.runDir(id);
+    const d = suite.runDir(id);
     writeJson(path.join(d, "status.json"), status);
     if (status?.lifecycle?.report?.status === "REPORT_STATUS_AVAILABLE" && !exists(path.join(d, "report.json"))) {
       const [, report] = await this.api.call("GET", `/eval_runs/${id}/report`);
       writeJson(path.join(d, "report.json"), report);
     }
     this.notify("runs", { run: id });
-    return this.suite.runState(id, d);
+    return suite.runState(id, d);
   }
   async cancel(id) {
     try { await this.api.call("POST", `/eval_runs/${id}/cancel`); } catch (e) { if (!(e instanceof ApiError) || e.status !== 409) throw e; }
@@ -452,7 +630,7 @@ class App {
     // Follow unfinished runs. finished_at is set once both the run and its cleanup are done.
     const poll = async () => {
       try {
-        for (const r of this.suite.runsState()) {
+        for (const r of this.suites().flatMap((x) => x.runsState())) {
           const lc = r.status?.lifecycle || {};
           const reportSettled = r.report || lc.status !== "EVAL_RUN_STATUS_COMPLETED";
           if (!(TERMINAL.has(lc.status) && lc.finished_at && reportSettled) && this.auth.mode) await this.refresh(r.id);
@@ -461,10 +639,11 @@ class App {
       setTimeout(poll, 5000);
     };
     setTimeout(poll, 2000);
-    // Anything that changes the suite's files, such as eval.sh or the coding agent, shows up live.
-    let sig = this.suite.signature();
+    // Anything that changes the work folder, such as eval.sh or the coding agent, shows up live.
+    const signature = () => { const parts = []; for (const p of walk(this.work)) { const s = fs.statSync(p); parts.push(`${p}:${s.mtimeMs}:${s.size}`); } return parts.sort().join("\n"); };
+    let sig = signature();
     setInterval(() => {
-      try { const s = this.suite.signature(); if (s !== sig) { sig = s; this.notify("files"); } } catch { /* mid-write */ }
+      try { const s = signature(); if (s !== sig) { sig = s; this.notify("files"); } } catch { /* mid-write */ }
     }, 1000);
     setInterval(() => { for (const res of this.clients) res.write("event: ping\ndata: {}\n\n"); }, 15000);
   }
@@ -500,7 +679,7 @@ function serve(app, port) {
   return http.createServer(async (req, res) => {
     const u = new URL(req.url, `http://${req.headers.host || "x"}`);
     if (!hosts.has(req.headers.host)) return send(res, 403, { error: "Wrong host" });
-    if (req.method === "GET" && u.pathname === "/health") return send(res, 200, { ok: true, app: "moveworks-evals", suite: app.suite.root });
+    if (req.method === "GET" && u.pathname === "/health") return send(res, 200, { ok: true, app: "moveworks-evals", suite: app.suite.root, work: app.work });
     if (req.method === "GET" && (u.pathname === "/" || u.pathname === "/index.html")) return send(res, 200, PAGE.get("index.html"), "text/html; charset=utf-8");
     if (req.method === "GET" && u.pathname.startsWith("/static/")) {
       const name = u.pathname.slice(8);
@@ -535,7 +714,10 @@ function serve(app, port) {
       }
       const m = /^\/api\/runs\/([0-9a-f-]{36})\/(cancel|refresh)$/.exec(p);
       if (m) return run(res, () => (m[2] === "cancel" ? app.cancel(m[1]) : app.refresh(m[1], true)));
-      if (p === "/api/auth/check") return run(res, () => app.checkAuth());
+      if (p === "/api/auth/check" || p === "/api/connections/check") return run(res, () => app.checkAuth());
+      if (p === "/api/suite") return run(res, () => app.switchSuite(String(body.id || "")));
+      if (p === "/api/suites") return run(res, () => app.createSuite(body));
+      if (p === "/api/tasks/approve") return run(res, () => app.suite.approveAll());
     }
     if (req.method === "PUT") {
       if (p === "/api/tasks") return run(res, () => app.suite.saveTask(body.file, body.original_goal_id, body.task));
@@ -560,6 +742,7 @@ function serve(app, port) {
         else delete data.calibration[k];
         app.suite.saveApp(data);
       });
+      if (p === "/api/defaults") return run(res, () => app.suite.saveDefaults(body));
       if (p === "/api/app") return run(res, () => {
         const data = app.suite.app();
         data.agent_label = String(body.agent_label || "").trim() || null;
@@ -628,12 +811,12 @@ async function main() {
   }
   app.startLoops();
   app.checkAuth();
-  const url = `http://127.0.0.1:${port}/?k=${app.key}`;
+  // Asked for a suite: open on it. Otherwise open on Home, which lists every suite.
+  const url = `http://127.0.0.1:${port}/?k=${app.key}#/${args.suite ? "overview" : "home"}`;
   // start.sh and start.ps1 read this file to find a running window and its link.
   const sessionFile = path.join(os.homedir(), ".moveworks", "ui", "session.json");
   writeAtomic(sessionFile, JSON.stringify({ url, port, pid: process.pid, suite: suiteDir, started: new Date().toISOString() }, null, 2), 0o600);
-  const others = suites.filter((s) => s !== suiteDir).map((s) => path.basename(s));
-  console.log(`Moveworks Evals is running for ${suiteDir}${others.length ? ` (other suites: ${others.join(", ")}; pick one with --suite)` : ""}`);
+  console.log(`Moveworks Evals is running for ${work}: ${suites.length} suite${suites.length === 1 ? "" : "s"}, open on ${path.basename(suiteDir)}`);
   console.log(`OPEN ${url}`);
   if (args.open) openBrowser(url);
   const stop = () => { try { if (readJson(sessionFile)?.pid === process.pid) fs.unlinkSync(sessionFile); } catch { /* gone */ } process.exit(0); };
