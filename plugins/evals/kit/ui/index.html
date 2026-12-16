@@ -1,0 +1,30 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Evals</title>
+<link rel="stylesheet" href="/static/app.css">
+<link rel="stylesheet" href="/static/overview.css">
+<link rel="stylesheet" href="/static/tests.css">
+<link rel="stylesheet" href="/static/results.css">
+<link rel="stylesheet" href="/static/panel.css">
+<link rel="stylesheet" href="/static/drawer.css">
+</head>
+<body>
+<div id="root"></div>
+<div class="scrim" id="scrim"></div>
+<aside class="sheet" id="sheet" role="dialog" aria-modal="true" aria-labelledby="sheet-title"></aside>
+<div class="toast" id="toast" role="status" aria-live="polite"></div>
+<!-- Classic scripts share one global scope. core.js first, boot.js last. -->
+<script src="/static/core.js"></script>
+<script src="/static/drawer.js"></script>
+<script src="/static/issues.js"></script>
+<script src="/static/overview.js"></script>
+<script src="/static/tests.js"></script>
+<script src="/static/results.js"></script>
+<script src="/static/panel.js"></script>
+<script src="/static/setup.js"></script>
+<script src="/static/boot.js"></script>
+</body>
+</html>

@@ -1,0 +1,81 @@
+/* Overview screen.
+   Owner while the UI is being reworked: overview. Shared globals (S, ui, api, esc, ico, render, go, ACTIONS ...) live in core.js. */
+
+/* shared helpers other screens use (core.js editor, setup.js, panel.js); kept here until app.css takes them */
+.grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
+@media (max-width: 1000px) { .grid2 { grid-template-columns: 1fr; } }
+.list { display: grid; }
+.list > .item { display: flex; gap: 12px; align-items: flex-start; padding: 12px 16px; border-top: 1px solid var(--line); cursor: pointer; text-align: left; background: none; border-left: 0; border-right: 0; border-bottom: 0; width: 100%; }
+.list > .item:first-child { border-top: 0; }
+.list > .item:hover { background: var(--sunken); }
+.empty { text-align: center; padding: 40px 24px; color: var(--muted); }
+.empty h2 { color: var(--text); margin-bottom: 6px; }
+.empty .btn { margin-top: 14px; }
+
+/* score hero */
+.ov-hero { display: grid; grid-template-columns: minmax(220px, auto) minmax(0, 1fr) auto auto; align-items: stretch; }
+.ov-hero > * { padding: 18px 22px; min-width: 0; }
+.ov-hero > * + * { border-left: 1px solid var(--line); }
+.ov-k { font-size: 12px; color: var(--muted); font-weight: 500; }
+.ov-big { font-size: 34px; font-weight: 650; letter-spacing: -.03em; line-height: 1.1; margin-top: 4px; }
+.ov-big span { font-size: 14px; font-weight: 500; letter-spacing: 0; color: var(--muted); margin-left: 6px; }
+.ov-meta { gap: 8px; margin-top: 8px; flex-wrap: wrap; }
+.ov-meta .badge svg { width: 12px; height: 12px; }
+.ov-chart { display: flex; flex-direction: column; justify-content: center; }
+.ov-bars { display: flex; align-items: flex-end; gap: 4px; height: 52px; margin-top: 10px; }
+.ov-bars a { flex: 1 1 0; max-width: 28px; min-width: 6px; height: 100%; border-radius: 3px; background: var(--bad-soft); position: relative; overflow: hidden; transition: opacity .15s; }
+.ov-bars a i { position: absolute; left: 0; right: 0; bottom: 0; background: var(--ok); }
+.ov-bars:hover a:not(:hover) { opacity: .55; }
+.ov-bars a[aria-current] { outline: 2px solid var(--line-2); outline-offset: 2px; }
+.ov-tests { display: flex; flex-direction: column; justify-content: center; gap: 1px; min-width: 120px; transition: background-color .15s; }
+.ov-tests b { font-size: 22px; font-weight: 650; line-height: 1.2; }
+.ov-tests:hover { background: var(--sunken); }
+.ov-go { display: flex; align-items: center; }
+@media (max-width: 1100px) { .ov-hero { grid-template-columns: 1fr 1fr; } .ov-hero > :nth-child(3) { border-left: 0; } .ov-hero > :nth-child(n+3) { border-top: 1px solid var(--line); } }
+
+/* issues (Patterns-style list) */
+.iss { overflow: hidden; }
+.iss-cols, .iss-row { display: grid; grid-template-columns: 20px minmax(0, 1fr) 72px 118px 84px 84px 150px; gap: 14px; align-items: center; padding: 0 16px; }
+.iss-cols { height: 36px; font-size: 12px; color: var(--muted); font-weight: 600; border-bottom: 1px solid var(--line); }
+.iss-group { display: flex; align-items: center; gap: 8px; width: 100%; padding: 14px 16px 8px; font-size: 13px; background: none; border: 0; text-align: left; }
+.iss-group b { font-weight: 600; }
+button.iss-group { cursor: pointer; color: var(--muted); border-top: 1px solid var(--line); padding-bottom: 12px; }
+button.iss-group:hover { color: var(--text); }
+button.iss-group svg { width: 14px; height: 14px; transition: transform .15s; }
+button.iss-group[aria-expanded="true"] svg { transform: rotate(90deg); }
+button.iss-group[aria-expanded="true"] { padding-bottom: 8px; }
+.iss-row { padding-top: 12px; padding-bottom: 12px; cursor: pointer; border-top: 1px solid var(--line); transition: background-color .12s; }
+.iss-group + .iss-row { border-top: 0; }
+.iss-row:hover { background: var(--sunken); }
+.iss-name { min-width: 0; }
+.iss-title { font-weight: 600; display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.iss-title:hover { text-decoration: underline; text-underline-offset: 2px; }
+.iss-why { font-size: 12.5px; color: var(--muted); margin-top: 1px; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; text-wrap: pretty; }
+.iss-n { display: grid; font-size: 13px; }
+.iss-seen { font-size: 12.5px; color: var(--muted); }
+.iss-act { display: flex; justify-content: flex-end; }
+.iss-row.fixed .iss-title { color: var(--muted); font-weight: 550; }
+.iss-row.fixed .iss-n { color: var(--muted); }
+
+/* severity bars */
+.sev { display: inline-flex; align-items: flex-end; gap: 2px; height: 14px; }
+.sev i { width: 3px; border-radius: 1px; background: var(--line-2); }
+.sev i:nth-child(1) { height: 6px; } .sev i:nth-child(2) { height: 10px; } .sev i:nth-child(3) { height: 14px; }
+.sev.high i { background: var(--bad); }
+.sev.medium i:nth-child(-n+2) { background: var(--warn); }
+.sev.low i:nth-child(1) { background: var(--warn); }
+
+/* category chips: color tints on the shared .badge */
+.iss .badge.cat-setup { background: var(--warn-soft); color: var(--warn); box-shadow: none; }
+.iss .badge.cat-system { background: var(--bad-soft); color: var(--bad); box-shadow: none; }
+.iss .badge.cat-check { background: var(--accent-soft); color: var(--accent); box-shadow: none; }
+.iss .badge.cat-unfinished { background: var(--sunken); color: var(--muted); }
+
+.ov-allgood { display: flex; gap: 10px; align-items: center; padding: 16px; }
+.ov-wait { display: flex; gap: 10px; align-items: center; padding: 18px 16px; color: var(--muted); }
+.ov-wait:empty { display: none; }
+
+@media (max-width: 1100px) {
+  .iss-cols, .iss-row { grid-template-columns: 20px minmax(0, 1fr) 72px 118px 84px 150px; }
+  .iss-cols > :nth-child(5), .iss-row > :nth-child(5) { display: none; }
+}

@@ -1,0 +1,617 @@
+// Moveworks Evals window: a local helper that serves the results app and talks to the Eval API.
+// Needs Node 18 or later and nothing else. Start it with start.sh or start.ps1, beside this file.
+//
+//   node server.mjs [--work DIR] [--suite NAME] [--port N] [--no-open]
+//
+// It reads and writes the same files as eval.sh and token.sh:
+//   <work>/settings                  EVAL_HOST and EVAL_STATE_DIR, written by `eval.sh connect`
+//   <work>/<suite>/config.yaml       the suite's config
+//   <work>/<suite>/tasks/*.yaml      its tests
+//   <work>/<suite>/runs/<time>-run/  request.json, response.json, run_id, status.json, report.json,
+//                                    plus inputs/ (a copy of what was sent) and meta.json when this app started it
+//   <work>/<suite>/app.json          this app's own data: the agent's label and your marks on the judge
+//   <state dir>/private_key.pem, credential.json, token   the login (default ~/.moveworks/eval_api)
+//
+// The login stays in this process. The page gets a session key in its link and sends it on every
+// request. The helper listens on 127.0.0.1 only and checks Host and Origin.
+//
+// Exit codes, for start.sh and start.ps1: 4 no suite found, 5 port in use.
+import http from "node:http";
+import crypto from "node:crypto";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { spawn } from "node:child_process";
+import { fileURLToPath } from "node:url";
+import yaml from "./vendor/js-yaml.mjs";
+
+const HERE = path.dirname(fileURLToPath(import.meta.url));
+const CATALOG_URL = "https://marketplace.moveworks.com/api/purple-suite/instances/systems";
+const POLL_SECONDS = 30; // the docs ask for no more than one status poll every 30 s
+const TERMINAL = new Set(["EVAL_RUN_STATUS_COMPLETED", "EVAL_RUN_STATUS_FAILED", "EVAL_RUN_STATUS_CANCELED"]);
+const FILE_RE = /^[A-Za-z0-9_.-]{1,128}\.ya?ml$/;
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
+const ISSUE_RE = /^(?<file>[^#\s]+)?(?:#(?<task>\S+))?\s*(?<code>ISSUE_CODE_[A-Z_]+)(?:\s+at\s+(?<path>\S+))?(?:\s*\(line (?<line>\d+)(?:, column (?<col>\d+))?\))?\s*(?<rest>.*)$/;
+const SCHEMA = yaml.CORE_SCHEMA; // no timestamps or other surprises: values round-trip as written
+
+// ---------- small helpers ----------
+const args = parseArgs(process.argv.slice(2));
+function parseArgs(argv) {
+  const out = { work: process.env.EVAL_WORK || "./moveworks-evals", suite: null, port: 4477, open: true };
+  for (let i = 0; i < argv.length; i++) {
+    const a = argv[i];
+    if (a === "--work") out.work = argv[++i];
+    else if (a === "--suite") out.suite = argv[++i];
+    else if (a === "--port") out.port = Number(argv[++i]);
+    else if (a === "--no-open") out.open = false;
+    else if (a === "-h" || a === "--help") { console.log(fs.readFileSync(fileURLToPath(import.meta.url), "utf8").split("\nimport ")[0].replace(/^\/\/ ?/gm, "")); process.exit(0); }
+    else { console.error(`Unknown option ${a}. See --help.`); process.exit(2); }
+  }
+  return out;
+}
+
+class UserError extends Error {}
+class ApiError extends Error {
+  constructor(status, body) { super(`HTTP ${status}`); this.status = status; this.body = body; }
+}
+
+const exists = (p) => fs.existsSync(p);
+const readText = (p) => { try { return fs.readFileSync(p, "utf8"); } catch { return null; } };
+function readJson(p) {
+  const t = readText(p);
+  if (t == null) return null;
+  const i = t.indexOf("{");
+  try { return i >= 0 ? JSON.parse(t.slice(i)) : null; } catch { return null; }
+}
+function writeAtomic(p, text, mode) {
+  fs.mkdirSync(path.dirname(p), { recursive: true });
+  const tmp = `${p}.tmp`;
+  fs.writeFileSync(tmp, text, mode ? { mode } : undefined);
+  fs.renameSync(tmp, p);
+}
+const writeJson = (p, data) => writeAtomic(p, JSON.stringify(data, null, 2) + "\n");
+const loadDocs = (text) => yaml.loadAll(text, null, { schema: SCHEMA }).filter((d) => d && typeof d === "object" && !Array.isArray(d));
+const loadOne = (text) => yaml.load(text, { schema: SCHEMA });
+const dumpDocs = (docs) => docs.map((d) => yaml.dump(d, { schema: SCHEMA, lineWidth: 100, noRefs: true })).join("---\n");
+// Local time, as eval.sh names its folders: 20261215-183000.
+const stamp = (d = new Date(), z = (n) => String(n).padStart(2, "0")) => `${d.getFullYear()}${z(d.getMonth() + 1)}${z(d.getDate())}-${z(d.getHours())}${z(d.getMinutes())}${z(d.getSeconds())}`;
+function setting(work, key) {
+  const t = readText(path.join(work, "settings"));
+  if (!t) return null;
+  const hits = t.split(/\r?\n/).filter((l) => l.startsWith(`${key}=`));
+  return hits.length ? hits[hits.length - 1].slice(key.length + 1) : null;
+}
+
+// ---------- login: the same files and token as token.sh ----------
+class Auth {
+  constructor(work) {
+    let dir = process.env.EVAL_STATE_DIR || setting(work, "EVAL_STATE_DIR") || path.join(os.homedir(), ".moveworks", "eval_api");
+    if (dir.startsWith("~")) dir = path.join(os.homedir(), dir.slice(1));
+    this.dir = dir;
+    this.host = (process.env.EVAL_HOST || setting(work, "EVAL_HOST") || "https://api.moveworks.ai").replace(/\/+$/, "");
+    this.tokenFile = process.env.EVAL_TOKEN_FILE || path.join(dir, "token");
+    this.keyFile = path.join(dir, "private_key.pem");
+    this.credFile = path.join(dir, "credential.json");
+    this.ok = null;
+    this.message = "Not checked yet";
+    this.minting = null;
+  }
+  get mode() {
+    if (exists(this.keyFile) && exists(this.credFile)) return "credential";
+    if (exists(this.tokenFile)) return "token";
+    return null;
+  }
+  get subject() {
+    return (readJson(this.credFile) || readJson(path.join(this.dir, "identity.json")) || {}).user_email || null;
+  }
+  token() {
+    const t = (readText(this.tokenFile) || "").trim();
+    if (t) return t;
+    if (this.mode === "credential") return this.mint();
+    throw new UserError("No login found. Ask your coding agent to connect you to the Eval API (the setup skill).");
+  }
+  // One mint at a time; the result is written to the shared token file so eval.sh uses it too.
+  mint() {
+    this.minting ||= this._mint().finally(() => { this.minting = null; });
+    return this.minting;
+  }
+  async _mint() {
+    const cred = readJson(this.credFile);
+    if (!cred?.issuer || !cred?.audience || !cred?.user_email) throw new UserError("The saved credential is incomplete. Ask your coding agent to run the setup skill again.");
+    const now = Math.floor(Date.now() / 1000);
+    const b64 = (s) => Buffer.from(s).toString("base64url");
+    const head = b64(JSON.stringify({ alg: "RS256", typ: "JWT" }));
+    // Backdated a minute so a laptop clock that runs slightly ahead still works, as token.sh does.
+    const claims = b64(JSON.stringify({ iss: cred.issuer, aud: cred.audience, sub: cred.user_email, iat: now - 60, nbf: now - 60, exp: now + 300 }));
+    const sig = crypto.sign("RSA-SHA256", Buffer.from(`${head}.${claims}`), fs.readFileSync(this.keyFile, "utf8")).toString("base64url");
+    let r;
+    try {
+      r = await fetch(`${this.host}/oauth/v1/token`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ assertion: `${head}.${claims}.${sig}`, grant_type: "urn:ietf:params:oauth:grant-type:jwt-bearer" }),
+        signal: AbortSignal.timeout(60000),
+      });
+    } catch {
+      throw new UserError(`Couldn't reach ${this.host}. Check the network; some data centers need your company VPN.`);
+    }
+    const text = await r.text();
+    if (r.status !== 200) {
+      if (text.includes("Client credentials not found")) throw new UserError("Moveworks found no published credential with this Issuer and Audience.");
+      if (text.includes("signature verification failed")) throw new UserError("The saved key doesn't belong to that credential.");
+      if (text.includes("dentifier claim")) throw new UserError("The saved email isn't a user in this org.");
+      throw new UserError(`The token request answered ${r.status}.`);
+    }
+    const tok = JSON.parse(text).access_token;
+    if (!tok) throw new UserError("The token request answered without a token.");
+    fs.mkdirSync(this.dir, { recursive: true, mode: 0o700 });
+    writeAtomic(this.tokenFile, tok, 0o600);
+    return tok;
+  }
+}
+
+class Api {
+  constructor(auth) { this.auth = auth; }
+  async call(method, p, { json, form, query } = {}, retried = false) {
+    const url = new URL(`${this.auth.host}/rest/v1alpha1${p}`);
+    for (const [k, v] of Object.entries(query || {})) url.searchParams.set(k, String(v));
+    const headers = { Authorization: `Bearer ${await this.auth.token()}` };
+    let body;
+    if (json !== undefined) { headers["Content-Type"] = "application/json"; body = JSON.stringify(json); }
+    if (form) body = form;
+    let r;
+    try {
+      r = await fetch(url, { method, headers, body, signal: AbortSignal.timeout(120000) });
+    } catch {
+      throw new UserError(`Couldn't reach ${this.auth.host}. Check the network; some data centers need your company VPN.`);
+    }
+    // An expired token: get a new one once, as eval.sh does.
+    if (r.status === 401 && !retried && this.auth.mode === "credential") {
+      await this.auth.mint();
+      return this.call(method, p, { json, form, query }, true);
+    }
+    const text = await r.text();
+    let parsed;
+    try { parsed = JSON.parse(text); } catch { parsed = text; }
+    if (r.status >= 400) throw new ApiError(r.status, parsed);
+    return [r.status, parsed];
+  }
+  async upload(name, text) {
+    const form = new FormData();
+    form.append("purpose", "EVAL_RUNS_TASK"); // purpose must come before the file part
+    form.append("file", new Blob([text], { type: "text/plain" }), name);
+    const [, body] = await this.call("POST", "/files", { form });
+    return body.id;
+  }
+}
+
+// ---------- the suite folder ----------
+function findSuites(work) {
+  if (!exists(work)) return [];
+  return fs.readdirSync(work, { withFileTypes: true })
+    .filter((d) => d.isDirectory() && !d.name.startsWith("_") && !d.name.startsWith("."))
+    .map((d) => path.join(work, d.name))
+    .filter((d) => exists(path.join(d, "config.yaml")) || exists(path.join(d, "tasks")));
+}
+function newestMtime(dir) {
+  let best = 0;
+  for (const p of walk(dir)) best = Math.max(best, fs.statSync(p).mtimeMs);
+  return best;
+}
+function* walk(dir) {
+  let entries;
+  try { entries = fs.readdirSync(dir, { withFileTypes: true }); } catch { return; }
+  for (const e of entries) {
+    const p = path.join(dir, e.name);
+    if (e.isDirectory()) yield* walk(p);
+    else if (e.isFile() && !e.name.endsWith(".tmp") && !e.name.endsWith(".new")) yield p;
+  }
+}
+
+class Suite {
+  constructor(root) {
+    this.root = root;
+    fs.mkdirSync(path.join(root, "tasks"), { recursive: true });
+    fs.mkdirSync(path.join(root, "runs"), { recursive: true });
+  }
+  get configPath() { return path.join(this.root, "config.yaml"); }
+  configRaw() { return readText(this.configPath) || ""; }
+  config() {
+    try { const d = loadOne(this.configRaw()); return d && typeof d === "object" && !Array.isArray(d) ? d : null; } catch { return null; }
+  }
+  taskFiles() {
+    return fs.readdirSync(path.join(this.root, "tasks")).filter((n) => FILE_RE.test(n)).sort().map((n) => path.join(this.root, "tasks", n));
+  }
+  filesState() {
+    return this.taskFiles().map((p) => {
+      const raw = readText(p) || "";
+      let docs = [], error = null;
+      try { docs = loadDocs(raw); } catch (e) { error = String(e.message || e); }
+      return { name: path.basename(p), raw, error, tasks: docs.map((d, index) => ({ index, ...d })) };
+    });
+  }
+  saveTask(file, original, task) {
+    if (!FILE_RE.test(file)) throw new UserError("File names can use letters, numbers, dots, dashes and underscores, and end in .yaml");
+    if (!String(task.goal_id ?? "").trim()) throw new UserError("Every test needs a short id (goal_id)");
+    const p = path.join(this.root, "tasks", file);
+    const docs = exists(p) ? loadDocs(readText(p)) : [];
+    if (docs.some((d) => d.goal_id === task.goal_id && d.goal_id !== original)) throw new UserError(`Another test in ${file} already uses the id ${task.goal_id}`);
+    const i = original ? docs.findIndex((d) => d.goal_id === original) : -1;
+    if (i >= 0) docs[i] = task; else docs.push(task);
+    writeAtomic(p, dumpDocs(docs));
+  }
+  deleteTask(file, goalId) {
+    if (!FILE_RE.test(file)) throw new UserError("Bad file name");
+    const p = path.join(this.root, "tasks", file);
+    const docs = loadDocs(readText(p) || "").filter((d) => d.goal_id !== goalId);
+    if (docs.length) writeAtomic(p, dumpDocs(docs)); else fs.unlinkSync(p);
+  }
+  // The chosen tests, each file kept under its own name. All tests when goalIds is empty.
+  subset(goalIds) {
+    const out = [];
+    for (const p of this.taskFiles()) {
+      const raw = readText(p);
+      if (!goalIds?.length) { out.push({ name: path.basename(p), text: raw }); continue; }
+      const keep = loadDocs(raw).filter((d) => goalIds.includes(d.goal_id));
+      if (keep.length) out.push({ name: path.basename(p), text: dumpDocs(keep) });
+    }
+    return out;
+  }
+  app() { return readJson(path.join(this.root, "app.json")) || { agent_label: null, calibration: {} }; }
+  saveApp(data) { writeJson(path.join(this.root, "app.json"), data); }
+
+  // Runs: every folder under runs/ with a run_id (eval.sh and this app), plus folders named by a
+  // run id (older copies of this app).
+  runDirs() {
+    const runs = new Map();
+    const base = path.join(this.root, "runs");
+    for (const name of fs.readdirSync(base)) {
+      const d = path.join(base, name);
+      if (!fs.statSync(d).isDirectory()) continue;
+      const id = (readText(path.join(d, "run_id")) || "").trim() || (UUID_RE.test(name) ? name : null);
+      if (id) runs.set(id, d);
+    }
+    return runs;
+  }
+  runDir(id) {
+    const d = this.runDirs().get(id);
+    if (d) return d;
+    const out = path.join(this.root, "runs", `${stamp()}-run`);
+    fs.mkdirSync(out, { recursive: true });
+    fs.writeFileSync(path.join(out, "run_id"), `${id}\n`);
+    return out;
+  }
+  runState(id, d) {
+    const status = readJson(path.join(d, "status.json")) || readJson(path.join(d, "response.json"));
+    const report = readJson(path.join(d, "report.json"));
+    const meta = readJson(path.join(d, "meta.json")) || { source: "agent" };
+    const inputs = { config: null, tasks: {} };
+    const inp = path.join(d, "inputs");
+    if (exists(inp)) {
+      for (const n of fs.readdirSync(inp).filter((n) => /\.ya?ml$/.test(n)).sort()) {
+        try {
+          for (const doc of loadDocs(readText(path.join(inp, n)))) {
+            if ("goal_id" in doc) inputs.tasks[doc.goal_id] = { file: n, ...doc };
+            else if ("connector_map" in doc || "scoped_agent_id" in doc) inputs.config = doc;
+          }
+        } catch { /* a broken copy shows as missing inputs */ }
+      }
+    } else {
+      const req = readJson(path.join(d, "request.json"));
+      try { inputs.config = loadOne(req?.eval_config?.content || "") || null; } catch { /* ignore */ }
+    }
+    return { id, source: meta.source || "agent", status, report, inputs, dir: path.relative(this.root, d) };
+  }
+  runsState() {
+    const rs = [...this.runDirs()].map(([id, d]) => this.runState(id, d)).filter((r) => r.status);
+    const created = (r) => r.status?.lifecycle?.created_at || "";
+    return rs.sort((a, b) => created(b).localeCompare(created(a)));
+  }
+  signature() {
+    const parts = [];
+    for (const p of walk(this.root)) { const s = fs.statSync(p); parts.push(`${p}:${s.mtimeMs}:${s.size}`); }
+    return parts.sort().join("\n");
+  }
+}
+
+function parseIssues(body) {
+  const msg = body && typeof body.error === "object" ? body.error.message || "" : String(JSON.stringify(body));
+  return msg.split(/\r?\n/).map((l) => l.trim()).filter(Boolean).map((line) => {
+    const m = ISSUE_RE.exec(line);
+    if (!m) return { text: line };
+    const g = m.groups;
+    return { file: g.file || null, task: g.task || null, code: g.code, path: g.path || null, line: g.line ? +g.line : null, column: g.col ? +g.col : null, text: line };
+  });
+}
+
+// ---------- the app ----------
+class App {
+  constructor(work, suiteDir) {
+    this.work = work;
+    this.suite = new Suite(suiteDir);
+    this.auth = new Auth(work);
+    this.api = new Api(this.auth);
+    this.key = crypto.randomBytes(24).toString("base64url");
+    this.version = 0;
+    this.clients = new Set();
+    this.catalogCache = null;
+    this.lastPoll = new Map();
+  }
+  notify(what, extra = {}) {
+    this.version += 1;
+    const data = JSON.stringify({ what, version: this.version, ...extra });
+    for (const res of this.clients) res.write(`event: changed\ndata: ${data}\n\n`);
+  }
+  state() {
+    const cfg = this.suite.config();
+    const app = this.suite.app();
+    return {
+      workspace: this.suite.root,
+      version: this.version,
+      auth: { mode: this.auth.mode, ok: this.auth.ok, message: this.auth.message, subject: this.auth.subject },
+      agent: { label: app.agent_label || cfg?.title || null, scoped_agent_id: cfg?.scoped_agent_id || null, org: cfg?.source_org || null },
+      config: cfg,
+      config_raw: this.suite.configRaw(),
+      files: this.suite.filesState(),
+      runs: this.suite.runsState(),
+      calibration: app.calibration || {},
+      poll_seconds: POLL_SECONDS,
+    };
+  }
+  async checkAuth() {
+    try {
+      if (!this.auth.mode) throw new UserError("No login found. Ask your coding agent to connect you to the Eval API (the setup skill).");
+      await this.api.call("GET", "/eval_runs", { query: { limit: 1 } });
+      this.auth.ok = true; this.auth.message = "Connected";
+    } catch (e) {
+      this.auth.ok = false;
+      if (e instanceof ApiError) {
+        this.auth.message = { 401: "The login was rejected or has expired.", 403: "This user lacks access to the Eval API.", 404: "The Eval API isn't on for this org, or the data center is wrong." }[e.status] || `HTTP ${e.status}`;
+      } else this.auth.message = e.message;
+    }
+    this.notify("auth");
+    return { ok: this.auth.ok, message: this.auth.message };
+  }
+  async submit(goalIds, validateOnly) {
+    const cfgRaw = this.suite.configRaw();
+    if (!cfgRaw.trim()) throw new UserError("There is no setup yet (config.yaml is empty)");
+    const files = this.suite.subset(goalIds);
+    if (!files.length) throw new UserError("Pick at least one test");
+    // eval.sh refuses to submit while a template placeholder is left. So does this app.
+    for (const [name, text] of [["config.yaml", cfgRaw], ...files.map((f) => [f.name, f.text])]) {
+      const left = [...new Set((text.replace(/#.*/g, "").match(/<[A-Z][A-Z _-]*>/g) || []))];
+      if (left.length) throw new UserError(`${name} still has placeholders to fill in: ${left.join(" ")}`);
+    }
+    const kind = validateOnly ? "dry" : "run";
+    const out = path.join(this.suite.root, "runs", `${stamp()}-${kind}`);
+    fs.mkdirSync(out, { recursive: true });
+    const ids = [];
+    for (const f of files) ids.push(await this.api.upload(f.name, f.text));
+    const body = { eval_config: { content: cfgRaw }, task_files: ids.map((file_id) => ({ file_id })), on_invalid_task: "ON_INVALID_TASK_REJECT_RUN" };
+    if (validateOnly) body.validate_only = true;
+    writeJson(path.join(out, "request.json"), body);
+    let status, resp;
+    try {
+      [status, resp] = await this.api.call("POST", "/eval_runs", { json: body });
+    } catch (e) {
+      if (e instanceof ApiError) writeJson(path.join(out, "response.json"), e.body);
+      if (e instanceof ApiError && e.status === 400 && typeof e.body === "object") {
+        fs.writeFileSync(path.join(out, "result"), "failed\n");
+        return { ok: false, status: 400, issues: parseIssues(e.body), body: e.body };
+      }
+      throw e;
+    }
+    writeJson(path.join(out, "response.json"), resp);
+    const unlisted = (resp.warnings || []).some((w) => /does not list are not mocked/.test(w.message || "")) ? "real" : "off";
+    fs.writeFileSync(path.join(out, "unlisted_connectors"), `${unlisted}\n`);
+    if (validateOnly) {
+      fs.writeFileSync(path.join(out, "result"), "passed\n");
+    } else {
+      const id = resp.metadata.id;
+      fs.writeFileSync(path.join(out, "run_id"), `${id}\n`);
+      fs.mkdirSync(path.join(out, "inputs"), { recursive: true });
+      fs.writeFileSync(path.join(out, "inputs", "config.yaml"), cfgRaw);
+      for (const f of files) fs.writeFileSync(path.join(out, "inputs", f.name), f.text);
+      writeJson(path.join(out, "status.json"), resp);
+      writeJson(path.join(out, "meta.json"), { source: "app", goal_ids: goalIds || null });
+      this.lastPoll.set(id, Date.now());
+      this.notify("runs", { run: id });
+    }
+    return { ok: true, status, body: resp };
+  }
+  async refresh(id, force = false) {
+    if (!force && Date.now() - (this.lastPoll.get(id) || 0) < POLL_SECONDS * 1000) return this.suite.runState(id, this.suite.runDir(id));
+    this.lastPoll.set(id, Date.now());
+    const [, status] = await this.api.call("GET", `/eval_runs/${id}`);
+    const d = this.suite.runDir(id);
+    writeJson(path.join(d, "status.json"), status);
+    if (status?.lifecycle?.report?.status === "REPORT_STATUS_AVAILABLE" && !exists(path.join(d, "report.json"))) {
+      const [, report] = await this.api.call("GET", `/eval_runs/${id}/report`);
+      writeJson(path.join(d, "report.json"), report);
+    }
+    this.notify("runs", { run: id });
+    return this.suite.runState(id, d);
+  }
+  async cancel(id) {
+    try { await this.api.call("POST", `/eval_runs/${id}/cancel`); } catch (e) { if (!(e instanceof ApiError) || e.status !== 409) throw e; }
+    return this.refresh(id, true);
+  }
+  async catalog() {
+    if (this.catalogCache && Date.now() - this.catalogCache[0] < 3600_000) return this.catalogCache[1];
+    const r = await fetch(CATALOG_URL, { signal: AbortSignal.timeout(60000) });
+    if (!r.ok) throw new ApiError(r.status, await r.text());
+    this.catalogCache = [Date.now(), await r.json()];
+    return this.catalogCache[1];
+  }
+  startLoops() {
+    // Follow unfinished runs. finished_at is set once both the run and its cleanup are done.
+    const poll = async () => {
+      try {
+        for (const r of this.suite.runsState()) {
+          const lc = r.status?.lifecycle || {};
+          const reportSettled = r.report || lc.status !== "EVAL_RUN_STATUS_COMPLETED";
+          if (!(TERMINAL.has(lc.status) && lc.finished_at && reportSettled) && this.auth.mode) await this.refresh(r.id);
+        }
+      } catch (e) { console.error("poll:", e.message); }
+      setTimeout(poll, 5000);
+    };
+    setTimeout(poll, 2000);
+    // Anything that changes the suite's files, such as eval.sh or the coding agent, shows up live.
+    let sig = this.suite.signature();
+    setInterval(() => {
+      try { const s = this.suite.signature(); if (s !== sig) { sig = s; this.notify("files"); } } catch { /* mid-write */ }
+    }, 1000);
+    setInterval(() => { for (const res of this.clients) res.write("event: ping\ndata: {}\n\n"); }, 15000);
+  }
+}
+
+// ---------- HTTP ----------
+function serve(app, port) {
+  const hosts = new Set([`127.0.0.1:${port}`, `localhost:${port}`]);
+  const origins = new Set([...hosts].map((h) => `http://${h}`));
+  const send = (res, code, body, type = "application/json") => {
+    const data = Buffer.isBuffer(body) ? body : Buffer.from(typeof body === "string" ? body : JSON.stringify(body));
+    res.writeHead(code, { "Content-Type": type, "Content-Length": data.length, "Cache-Control": "no-store", "X-Content-Type-Options": "nosniff" });
+    res.end(data);
+  };
+  const readBody = (req) => new Promise((resolve, reject) => {
+    const chunks = [];
+    let size = 0;
+    req.on("data", (c) => { size += c.length; if (size > 5e6) { reject(new UserError("Too large")); req.destroy(); } else chunks.push(c); });
+    req.on("end", () => { try { resolve(chunks.length ? JSON.parse(Buffer.concat(chunks).toString("utf8")) : {}); } catch { reject(new UserError("Bad JSON")); } });
+    req.on("error", reject);
+  });
+  const run = async (res, fn) => {
+    try { send(res, 200, (await fn()) ?? { ok: true }); }
+    catch (e) {
+      if (e instanceof ApiError) send(res, 502, { error: `The Eval API answered ${e.status}`, status: e.status, body: e.body });
+      else if (e instanceof UserError || e instanceof yaml.YAMLException) send(res, 400, { error: e.message });
+      else if (e.code === "ENOENT") send(res, 404, { error: "Not found" });
+      else { console.error(e); send(res, 500, { error: `${e.name}: ${e.message}` }); }
+    }
+  };
+  const safeEqual = (a, b) => { const x = Buffer.from(a || ""), y = Buffer.from(b); return x.length === y.length && crypto.timingSafeEqual(x, y); };
+
+  return http.createServer(async (req, res) => {
+    const u = new URL(req.url, `http://${req.headers.host || "x"}`);
+    if (!hosts.has(req.headers.host)) return send(res, 403, { error: "Wrong host" });
+    if (req.method === "GET" && u.pathname === "/health") return send(res, 200, { ok: true, app: "moveworks-evals", suite: app.suite.root });
+    if (req.method === "GET" && (u.pathname === "/" || u.pathname === "/index.html")) return send(res, 200, fs.readFileSync(path.join(HERE, "index.html")), "text/html; charset=utf-8");
+    if (req.method === "GET" && u.pathname.startsWith("/static/")) {
+      const name = u.pathname.slice(8);
+      const file = path.join(HERE, "static", name);
+      if (!/^[a-z0-9-]+\.(js|css)$/.test(name) || !exists(file)) return send(res, 404, { error: "Not found" });
+      return send(res, 200, fs.readFileSync(file), `${name.endsWith(".js") ? "text/javascript" : "text/css"}; charset=utf-8`);
+    }
+    if (!u.pathname.startsWith("/api/")) return send(res, 404, { error: "Not found" });
+    if (req.headers.origin && !origins.has(req.headers.origin)) return send(res, 403, { error: "Wrong origin" });
+    if (!safeEqual(req.headers["x-session"] || u.searchParams.get("k"), app.key)) return send(res, 401, { error: "Missing or wrong session key. Open the link the helper printed." });
+
+    const p = u.pathname;
+    if (req.method === "GET") {
+      if (p === "/api/state") return run(res, () => app.state());
+      if (p === "/api/catalog") return run(res, () => app.catalog());
+      if (p === "/api/events") {
+        res.writeHead(200, { "Content-Type": "text/event-stream", "Cache-Control": "no-store" });
+        res.write(`event: hello\ndata: ${JSON.stringify({ version: app.version })}\n\n`);
+        app.clients.add(res);
+        req.on("close", () => app.clients.delete(res));
+        return;
+      }
+      return send(res, 404, { error: "Not found" });
+    }
+    let body;
+    try { body = await readBody(req); } catch (e) { return send(res, 400, { error: e.message }); }
+    if (req.method === "POST") {
+      if (p === "/api/check") return run(res, () => app.submit(body.goal_ids, true));
+      if (p === "/api/runs") {
+        if (!body.confirmed) return send(res, 400, { error: "Confirm the summary before starting a run" });
+        return run(res, () => app.submit(body.goal_ids, false));
+      }
+      const m = /^\/api\/runs\/([0-9a-f-]{36})\/(cancel|refresh)$/.exec(p);
+      if (m) return run(res, () => (m[2] === "cancel" ? app.cancel(m[1]) : app.refresh(m[1], true)));
+      if (p === "/api/auth/check") return run(res, () => app.checkAuth());
+    }
+    if (req.method === "PUT") {
+      if (p === "/api/tasks") return run(res, () => app.suite.saveTask(body.file, body.original_goal_id, body.task));
+      if (p === "/api/config") return run(res, () => {
+        const raw = "raw" in body ? body.raw : dumpDocs([body.config]);
+        const d = loadOne(raw);
+        if (!d || typeof d !== "object" || Array.isArray(d)) throw new UserError("The setup must be a YAML mapping");
+        writeAtomic(app.suite.configPath, raw);
+      });
+      const m = /^\/api\/files\/([^/]+)$/.exec(p);
+      if (m) return run(res, () => {
+        const name = decodeURIComponent(m[1]);
+        if (!FILE_RE.test(name)) throw new UserError("Bad file name");
+        loadDocs(body.raw); // must parse
+        writeAtomic(path.join(app.suite.root, "tasks", name), body.raw);
+      });
+      if (p === "/api/calibration") return run(res, () => {
+        const data = app.suite.app();
+        const k = ["run_id", "goal_id", "grader", "index"].map((x) => String(body[x])).join("|");
+        data.calibration ||= {};
+        if (body.verdict) data.calibration[k] = { verdict: body.verdict, note: body.note || "", at: new Date().toISOString().replace(/\.\d+Z$/, "Z") };
+        else delete data.calibration[k];
+        app.suite.saveApp(data);
+      });
+      if (p === "/api/app") return run(res, () => {
+        const data = app.suite.app();
+        data.agent_label = String(body.agent_label || "").trim() || null;
+        app.suite.saveApp(data);
+      });
+    }
+    if (req.method === "DELETE" && p === "/api/tasks") return run(res, () => app.suite.deleteTask(u.searchParams.get("file"), u.searchParams.get("goal_id")));
+    return send(res, 404, { error: "Not found" });
+  });
+}
+
+function listen(server, port) {
+  return new Promise((resolve, reject) => {
+    server.once("error", reject);
+    server.listen(port, "127.0.0.1", () => resolve(port));
+  });
+}
+
+function openBrowser(url) {
+  const [cmd, argv] = process.platform === "darwin" ? ["open", [url]]
+    : process.platform === "win32" ? ["cmd", ["/c", "start", '""', url.replace(/&/g, "^&")]]
+    : ["xdg-open", [url]];
+  try { spawn(cmd, argv, { detached: true, stdio: "ignore", windowsHide: true }).on("error", () => {}).unref(); } catch { /* the link is printed anyway */ }
+}
+
+async function main() {
+  const work = path.resolve(args.work);
+  const suites = findSuites(work);
+  let suiteDir = args.suite ? path.join(work, args.suite) : null;
+  if (args.suite && !exists(suiteDir)) { console.error(`NO_SUITE: there is no suite called ${args.suite} in ${work}.`); process.exit(4); }
+  if (!suiteDir) {
+    if (!suites.length) { console.error(`NO_SUITE: no suites in ${work} yet. Create one first (eval.sh new SUITE).`); process.exit(4); }
+    suiteDir = suites.sort((a, b) => newestMtime(b) - newestMtime(a))[0]; // the one worked on last
+  }
+  const app = new App(work, suiteDir);
+  // The port asked for, or the next one once. Two busy ports means something else is going on.
+  let port = args.port, server;
+  for (const p of [args.port, args.port + 1]) {
+    server = serve(app, p);
+    try { port = await listen(server, p); break; } catch (e) {
+      if (e.code !== "EADDRINUSE") throw e;
+      if (p === args.port + 1) { console.error(`PORT_IN_USE: ports ${args.port} and ${p} are both taken.`); process.exit(5); }
+    }
+  }
+  app.startLoops();
+  app.checkAuth();
+  const url = `http://127.0.0.1:${port}/?k=${app.key}`;
+  // start.sh and start.ps1 read this file to find a running window and its link.
+  const sessionFile = path.join(os.homedir(), ".moveworks", "ui", "session.json");
+  writeAtomic(sessionFile, JSON.stringify({ url, port, pid: process.pid, suite: suiteDir, started: new Date().toISOString() }, null, 2), 0o600);
+  const others = suites.filter((s) => s !== suiteDir).map((s) => path.basename(s));
+  console.log(`Moveworks Evals is running for ${suiteDir}${others.length ? ` (other suites: ${others.join(", ")}; pick one with --suite)` : ""}`);
+  console.log(`OPEN ${url}`);
+  if (args.open) openBrowser(url);
+  const stop = () => { try { if (readJson(sessionFile)?.pid === process.pid) fs.unlinkSync(sessionFile); } catch { /* gone */ } process.exit(0); };
+  process.on("SIGINT", stop);
+  process.on("SIGTERM", stop);
+}
+
+main();

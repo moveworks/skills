@@ -1,0 +1,121 @@
+/* Test detail panel: header, checks with inline thumbs, what happened (steps), what was sent.
+   Owner while the UI is being reworked: results panel. Shared globals (S, ui, api, esc, ico, render, go, ACTIONS ...) live in core.js.
+   Everything is scoped under .tp so it works in any container about 460 to 700px wide. */
+.tp { background: var(--panel); min-height: 100%; container-type: inline-size; }
+.tp h3 { font-size: 13.5px; font-weight: 600; margin: 0; }
+
+/* header */
+.tp-head { padding: 14px 20px 14px; border-bottom: 1px solid var(--line); }
+.tp-top { display: flex; align-items: center; gap: 8px; min-height: 30px; }
+.tp-status { flex: 1; min-width: 0; display: flex; align-items: center; gap: 6px 8px; flex-wrap: wrap; }
+.tp-ctl { display: flex; align-items: center; gap: 4px; flex: none; }
+.tp-nav { display: flex; align-items: center; gap: 2px; }
+.tp-nav .xs { min-width: 46px; text-align: center; }
+.tp-head .iconbtn:disabled { opacity: .35; cursor: default; background: none; }
+.tp-title { font-size: 17px; line-height: 1.35; font-weight: 650; letter-spacing: -.01em; margin: 10px 0 4px; text-wrap: pretty; overflow-wrap: anywhere; }
+.tp-meta { display: flex; flex-wrap: wrap; gap: 4px 14px; font-size: 12.5px; color: var(--muted); }
+.tp-chip { display: inline-flex; align-items: center; height: 19px; padding: 0 6px; border-radius: 5px; font-size: 11.5px; font-weight: 550; white-space: nowrap; background: var(--sunken); color: var(--muted); box-shadow: inset 0 0 0 1px var(--line); vertical-align: 1px; }
+.tp-chip.ok { background: var(--ok-soft); color: var(--ok); box-shadow: none; }
+.tp-chip.bad { background: var(--bad-soft); color: var(--bad); box-shadow: none; }
+.tp-chip.warn { background: var(--warn-soft); color: var(--warn); box-shadow: none; }
+
+.tp-err { margin: 16px 20px 0; }
+.tp-err .small { display: block; margin-top: 2px; }
+.tp-try { margin-top: 6px !important; }
+.tp-try b { display: inline; }
+
+/* sections */
+.tp-sec { padding: 18px 20px 4px; }
+.tp-sec-h { display: flex; align-items: baseline; gap: 10px; margin-bottom: 10px; }
+.tp-sec-h h3 { flex: 1; }
+.tp-empty { padding: 12px 14px; border-radius: var(--r); background: var(--sunken); }
+.tp-hint { margin: 8px 2px 0; }
+.tp-lbl { font-weight: 550; margin-bottom: 3px; }
+
+/* checks */
+.tp-checks { border-radius: var(--r); box-shadow: var(--shadow); background: var(--panel); }
+.tp-check { position: relative; display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: 10px; align-items: start; padding: 11px 10px 11px 14px; }
+.tp-check + .tp-check { border-top: 1px solid var(--line); }
+.tp-check .result-ico { margin-top: 1px; }
+.tp-ctext { font-size: 13.5px; line-height: 1.45; overflow-wrap: anywhere; }
+.tp-tag { display: inline-block; font-size: 11px; font-weight: 550; color: var(--muted); background: var(--sunken); box-shadow: inset 0 0 0 1px var(--line); border-radius: 4px; padding: 0 5px; line-height: 17px; margin-left: 2px; vertical-align: 1px; white-space: nowrap; }
+.tp-cnote { margin-top: 5px; color: var(--text); }
+.tp-thumbs { display: flex; gap: 2px; }
+.tp-thumb { width: 28px; height: 28px; border-radius: 6px; border: 0; background: none; color: var(--faint); cursor: pointer; display: grid; place-items: center; transition: background-color .15s, color .15s, transform .12s; }
+.tp-thumb svg { width: 14px; height: 14px; }
+.tp-thumb:hover { background: var(--sunken); color: var(--text); }
+.tp-thumb:active { transform: scale(.92); }
+.tp-thumb.up[aria-pressed="true"] { background: var(--ok-soft); color: var(--ok); }
+.tp-thumb.down[aria-pressed="true"] { background: var(--bad-soft); color: var(--bad); }
+.tp-check:not(:hover) .tp-thumb[aria-pressed="false"] { opacity: .7; }
+.tp-pop { position: absolute; right: 8px; top: calc(100% - 6px); z-index: 5; width: min(300px, calc(100% - 16px)); background: var(--panel); border-radius: var(--r); box-shadow: var(--shadow-pop); padding: 12px; display: grid; gap: 8px;
+  transform-origin: top right; animation: tp-pop .14s ease-out; }
+.tp-pop textarea.input { min-height: 64px; font-size: 13px; }
+@keyframes tp-pop { from { opacity: 0; transform: scale(.97) translateY(-2px); } }
+
+/* steps */
+.tp-steps { list-style: none; margin: 0; padding: 0; }
+.tp-step { position: relative; }
+.tp-step::before { content: ""; position: absolute; left: 11.5px; top: 30px; bottom: -4px; width: 1px; background: var(--line-2); }
+.tp-step:last-child::before { display: none; }
+.tp-step summary, .tp-flat { list-style: none; display: grid; grid-template-columns: 24px minmax(0, 1fr) 14px; gap: 10px; align-items: start; padding: 6px 6px 6px 0; border-radius: 8px; }
+.tp-flat { grid-template-columns: 24px minmax(0, 1fr); }
+.tp-step summary { cursor: pointer; }
+.tp-step summary::-webkit-details-marker { display: none; }
+.tp-step summary:hover .tp-t { text-decoration: underline; text-decoration-color: var(--line-2); text-underline-offset: 3px; }
+.tp-step summary > svg { width: 14px; height: 14px; color: var(--faint); margin-top: 5px; transition: transform .15s; }
+.tp-step details[open] > summary > svg { transform: rotate(90deg); }
+.tp-dot { width: 24px; height: 24px; border-radius: 50%; display: grid; place-items: center; background: var(--sunken); color: var(--muted); box-shadow: inset 0 0 0 1px var(--line); position: relative; z-index: 1; }
+.tp-dot svg { width: 13px; height: 13px; }
+.tp-step.person .tp-dot { background: var(--accent-soft); color: var(--accent); box-shadow: none; }
+.tp-step.bad .tp-dot { background: var(--bad-soft); color: var(--bad); box-shadow: none; }
+.tp-sum { display: grid; gap: 1px; min-width: 0; padding-top: 2px; }
+.tp-row { display: flex; gap: 10px; align-items: baseline; }
+.tp-t { font-size: 13.5px; font-weight: 500; }
+.tp-right { white-space: nowrap; }
+.tp-sub { overflow-wrap: anywhere; }
+.tp-st.ok { color: var(--ok); } .tp-st.bad { color: var(--bad); font-weight: 550; }
+.tp-body { margin: 2px 0 12px 34px; display: grid; gap: 6px; font-size: 13px; min-width: 0; }
+.tp-said { padding: 9px 12px; border-radius: 10px; background: var(--sunken); white-space: pre-wrap; overflow-wrap: anywhere; font-size: 13.5px; }
+.tp-cause { color: var(--bad); padding: 8px 10px; border-radius: 8px; background: var(--bad-soft); }
+.tp-kv { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 2px 14px; padding: 8px 10px; border-radius: 8px; background: var(--sunken); overflow-wrap: anywhere; }
+.tp-kv .k { color: var(--muted); }
+.tp-body > .tp-lbl { margin: 4px 0 -2px; }
+.tp-body > .rawbtn { justify-self: start; margin-left: -6px; }
+
+/* agent reply (Markdown) */
+.tp-reply { padding: 10px 12px; border-radius: 10px; box-shadow: var(--shadow); font-size: 13.5px; overflow-wrap: anywhere; min-width: 0; }
+.tp-reply p { margin: 0 0 8px; } .tp-reply p:last-child { margin: 0; }
+.tp-reply ul, .tp-reply ol { margin: 0 0 8px; padding-left: 20px; }
+.tp-reply a { color: var(--accent); text-decoration: underline; text-underline-offset: 2px; text-decoration-thickness: 1px; }
+.tp-reply .mdtable { overflow-x: auto; margin: 4px 0 8px; border-radius: 8px; box-shadow: inset 0 0 0 1px var(--line); }
+.tp-reply .mdtable table { border-collapse: collapse; width: 100%; font-size: 12.5px; }
+.tp-reply .mdtable th, .tp-reply .mdtable td { text-align: left; padding: 6px 10px; border-bottom: 1px solid var(--line); vertical-align: top; }
+.tp-reply .mdtable td { white-space: nowrap; } .tp-reply .mdtable td:first-child { white-space: normal; min-width: 160px; }
+.tp-reply .mdtable tr:last-child td { border-bottom: 0; }
+
+/* what was sent */
+.tp-more { border-top: 1px solid var(--line); padding-top: 12px; margin-bottom: 28px; }
+.tp-more > summary { list-style: none; cursor: pointer; display: flex; align-items: baseline; gap: 8px; flex-wrap: wrap; }
+.tp-more > summary::-webkit-details-marker { display: none; }
+.tp-more > summary > svg { width: 14px; height: 14px; color: var(--faint); align-self: center; transition: transform .15s; }
+.tp-more[open] > summary > svg { transform: rotate(90deg); }
+.tp-sent { display: grid; gap: 14px; margin: 12px 0 0 22px; }
+.tp-sent p { margin: 0; }
+.tp-pre { white-space: pre-wrap; }
+.tp-list { margin: 0; padding-left: 18px; display: grid; gap: 3px; }
+.tp-list.plain { list-style: none; padding: 0; }
+
+@container (max-width: 520px) {
+  .tp-head, .tp-sec { padding-left: 16px; padding-right: 16px; }
+  .tp-err { margin-left: 16px; margin-right: 16px; }
+  .tp-sent { margin-left: 0; }
+}
+
+/* Segmented toggle used by setup.js (Simulated / Real system). Not used by the panel; lives here until the
+   visual-pass owner moves it to app.css. */
+.seg { display: inline-flex; border-radius: 7px; box-shadow: inset 0 0 0 1px var(--line-2); overflow: hidden; }
+.seg button { border: 0; background: none; padding: 3px 10px; font-size: 12.5px; cursor: pointer; color: var(--muted); }
+.seg button + button { box-shadow: -1px 0 0 var(--line-2); }
+.seg button[aria-pressed="true"].y { background: var(--ok-soft); color: var(--ok); font-weight: 600; }
+.seg button[aria-pressed="true"].n { background: var(--bad-soft); color: var(--bad); font-weight: 600; }
