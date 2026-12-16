@@ -1,4 +1,4 @@
-# The smallest test case: one message, one check. Use it to prove the setup works before anything else.
+# The smallest task: one message, one check. Use it to prove the setup works before anything else.
 goal_id: HELLO-001
 user_agent:
   user_agent_prompt: |

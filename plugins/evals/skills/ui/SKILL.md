@@ -1,6 +1,6 @@
 ---
 name: ui
-description: Open the Moveworks Evals window, a local app that shows every set of tests in the work folder, their runs, why each test failed, and what changed since the last run, and lets the user edit tests, start runs and create new sets with buttons. Use when someone asks to "open the evals app", "show my results in a window", "see this in a UI", "open the dashboard", or "stop the window". Also offer it once, after the first report of a session.
+description: Open the Moveworks Evals window, a local app that shows every suite in the work folder, their runs, why each task failed, and what changed since the last run, and lets the user edit tasks, start runs and create new suites with buttons. Use when someone asks to "open the evals app", "show my results in a window", "see this in a UI", "open the dashboard", or "stop the window". Also offer it once, after the first report of a session.
 ---
 
 # UI
@@ -11,7 +11,7 @@ it, so a failure here never blocks the user's eval work.
 
 The window is a page served by a small helper on this computer (`<KIT>/ui/server.mjs`). It reads
 and writes the same `moveworks-evals/` folder and the same login as `eval.sh`, so a run started in
-chat appears in the window within seconds, and a test edited in the window is the file you read.
+chat appears in the window within seconds, and a task edited in the window is the file you read.
 
 ## Procedure
 
@@ -42,7 +42,7 @@ chat appears in the window within seconds, and a test edited in the window is th
 Last line starts with...
 ├── OPEN <link>       → it is running and opened a browser tab. That line is the confirmation;
 │                       don't open or fetch the link yourself. Say: "Your results for <suite, in
-│                       plain words, or "your tests" without --suite> are open in your browser.
+│                       plain words, or "your suites" without --suite> are open in your browser.
 │                       If no tab appeared, open this link: <link>". Stop.
 ├── NEEDS_RUNTIME     → ask exactly this, and wait:
 │                       "I can download a small free program (Node, about 30 MB, from nodejs.org)
@@ -101,10 +101,6 @@ Each of these turns a convenience into a security incident on a managed computer
 
 ## While the window is open
 
-- The window uses the Eval API's words, so the user can match it to the docs: **suite** for a set
-  of tests, **task** for a test, **check** for a criterion, **dry run** for a check of the files,
-  **seed data** for starting records, **Simulated** for pretend and **Existing system** for live.
-  When the user quotes the window, use its words back.
 - Buttons for work only you can do (Replace key, Connect another org, drafting tasks, turning a
   file into tasks, shared seed data) give the user a sentence to paste to you. Treat it as a
   request to the matching skill: `setup` for keys and orgs, `write` for tasks and seed data.
@@ -112,9 +108,9 @@ Each of these turns a convenience into a security incident on a managed computer
   `EVAL_STATE_DIR` in that folder's `settings`. The window shows `EVAL_ORG` from `settings` as
   the org's name; without it, the domain of the user's email.
 - The user's thumbs on the judge are saved in `<suite>/app.json` under `calibration`, each with
-  the run, the test, the criterion and an optional note. When the user says the grading is wrong,
+  the run, the task, the check and an optional note. When the user says the grading is wrong,
   read those marks and give them to `calibrate` as the grades the user already disputed.
-- The window's **Run tests** button checks the tests first, shows which systems are real, and
-  makes the user tick a box before a run that uses one. That is the user's yes: don't ask again in
-  chat. The window follows the run by itself. To follow it in chat as well, run
+- The window's **Run tasks** button does a dry run first, lists the existing systems the run
+  will use, and makes the user tick a box before a run that uses one. That is the user's yes:
+  don't ask again in chat. The window follows the run by itself. To follow it in chat as well, run
   `eval.sh status <run id> --wait`, then go to `report`.

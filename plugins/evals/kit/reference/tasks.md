@@ -1,20 +1,20 @@
-# Test cases: format and how to write good ones
+# Tasks: format and how to write good ones
 
 Read this before writing or changing a task file. The template is `<KIT>/templates/task.yaml`,
 and `<KIT>/examples/` holds working examples.
 
-## What one test case is
+## What one task is
 
 One simulated conversation. An AI plays an employee, the agent answers, and afterwards the checks
-are marked. Each test case starts with empty simulators and loads only its own records, so test
-cases never affect each other. A task file holds many test cases, separated by a line of `---`.
+are marked. Each task starts with empty simulators and loads only its own records, so tasks
+never affect each other. A task file holds many tasks, separated by a line of `---`.
 
 ## The parts
 
 | Part | Key | Required | What it is |
 |---|---|---|---|
 | Id | `goal_id` | yes | A short name, unique across the whole run. |
-| The clock | `frozen_time` | no | Pins "now", for questions about "today" or "next week". A timestamp with an offset, such as `2026-01-15T09:00:00-08:00`. Use the same one in every test case of a run. |
+| The clock | `frozen_time` | no | Pins "now", for questions about "today" or "next week". A timestamp with an offset, such as `2026-01-15T09:00:00-08:00`. Use the same one in every task of a run. |
 | Starting records | `import_data.collections` | yes, at least one record | What the simulators hold when the conversation starts. |
 | The employee | `user_agent.user_agent_prompt` | yes | Who they are, what they want, how they answer follow-up questions, and when they stop. The `write` skill has the four parts. |
 | Opening lines | `user_agent.user_turns[].utterance` | no | Exact lines sent first, in order. Leave out to let the simulated employee phrase it. |
@@ -39,7 +39,7 @@ answers from these records, exactly as the real system would from its own data.
 ## The three kinds of check
 
 **Judge check** (`type: llm_as_judge`). A model reads the finished conversation and marks each
-line of `high_level_behavior` pass or fail. At least one per test case.
+line of `high_level_behavior` pass or fail. At least one per task.
 
 ```yaml
 - name: answer_quality
@@ -68,7 +68,7 @@ conversation and compares the answer. Use it to prove what was, and was not, wri
   expected_value: 1
 ```
 
-Every check needs a `name` that is unique within its test case.
+Every check needs a `name` that is unique within its task.
 
 ## Writing judge lines that mark the same way every time
 
@@ -88,7 +88,7 @@ tools returned. It does not know what a correct answer is unless the line says s
 
 ## Shapes worth covering
 
-For a plugin that acts, a good set covers these, a few test cases each:
+For a plugin that acts, a good set covers these, a few tasks each:
 
 - **Straightforward.** The employee asks, everything needed is there, the agent does it.
 - **Needs a follow-up.** The request is missing something, and the agent has to ask.
@@ -98,5 +98,5 @@ For a plugin that acts, a good set covers these, a few test cases each:
 
 ## Limits
 
-500 test cases per run. 2 MiB per test case. 64 MiB of starting records per run. 100 MiB per
+500 tasks per run. 2 MiB per task. 64 MiB of starting records per run. 100 MiB per
 file. File names use letters, digits, dot, dash and underscore only.

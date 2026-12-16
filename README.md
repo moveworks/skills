@@ -5,7 +5,7 @@ through the API, step by step, in your own environment.
 
 | Plugin | What it does |
 |---|---|
-| [`evals`](plugins/evals/) | Evaluate your Moveworks agents with the [Eval API](https://docs.moveworks.com/api-reference/alpha-eval-api/overview): access, pretend or live systems, tests, runs, results you can act on, and grading you agree with |
+| [`evals`](plugins/evals/) | Evaluate your Moveworks agents with the [Eval API](https://docs.moveworks.com/api-reference/alpha-eval-api/overview): access, simulated or existing systems, tasks, runs, results you can act on, and checks you agree with |
 
 ## Install
 

@@ -145,14 +145,14 @@ advice() {  # advice CODE PATH
     UNSUPPORTED_PLATFORM:*) echo "platform must be hera or minerva." ;;
     FILE_NOT_FOUND:* | FILE_WRONG_PURPOSE:*) echo "An uploaded task file could not be used. Run the same command again to upload it afresh." ;;
     NO_TASK_FILES:*) echo "The suite has no task files. Add at least one to its tasks folder." ;;
-    MISSING_GOAL_ID:*) echo "Every test case needs a goal_id." ;;
-    DUPLICATE_GOAL_ID:*) echo "Two test cases share a goal_id. Each must be unique across the whole run." ;;
-    DUPLICATE_GRADER_NAME:*) echo "Two checks in one test case share a name. Rename one." ;;
+    MISSING_GOAL_ID:*) echo "Every task needs a goal_id." ;;
+    DUPLICATE_GOAL_ID:*) echo "Two tasks share a goal_id. Each must be unique across the whole run." ;;
+    DUPLICATE_GRADER_NAME:*) echo "Two checks in one task share a name. Rename one." ;;
     UNPREFIXED_JUDGE_ASSERTION:*) echo "Some judge lines start with a label and a colon, such as 'Correctness:', and some do not. Label every line in every file, or none." ;;
     INVALID_SQL:*) echo "The query of a data check does not compile. It must be one read-only SELECT over the collections it names." ;;
     UNKNOWN_COMPARISON_TYPE:*) echo "comparison_type is not one the API knows. Leave it out to compare for equality." ;;
     INVALID_FROZEN_TIME:*) echo "frozen_time must be a timestamp with an offset, such as 2026-01-15T09:00:00-08:00." ;;
-    *TOO_LARGE:* | TOO_MANY_*:*) echo "A size limit was passed: 500 test cases per run, 2 MiB per test case, 64 MiB of starting records per run." ;;
+    *TOO_LARGE:* | TOO_MANY_*:*) echo "A size limit was passed: 500 tasks per run, 2 MiB per task, 64 MiB of seed data per run." ;;
     *) echo "Read the message on the line above. If it is not clear, send that line to your Moveworks team." ;;
   esac
 }
@@ -226,7 +226,7 @@ submit() {  # submit dry|run SUITE [--agent AGENT_ID]
   done
   content=$(cat "$config")
   if [[ -n "$agent" ]]; then
-    # Same tests and same systems, a different agent: only the agent line changes, and only in what is sent.
+    # Same tasks and same systems, a different agent: only the agent line changes, and only in what is sent.
     grep -q '^scoped_agent_id:' "$config" || die "$config has no scoped_agent_id line to replace"
     content=$(sed -E "s|^scoped_agent_id:.*|scoped_agent_id: $agent|" "$config")
     printf '%s\n' "$agent" > "$out/agent"
@@ -252,7 +252,7 @@ submit() {  # submit dry|run SUITE [--agent AGENT_ID]
         echo "Run started: $(cat "$out/run_id")"
         echo "  follow it with: eval.sh status $(cat "$out/run_id") --wait"
       fi
-      jq -r '"  test cases: \(.metadata.tasks.accepted) accepted, \(.metadata.tasks.skipped) skipped",
+      jq -r '"  tasks: \(.metadata.tasks.accepted) accepted, \(.metadata.tasks.skipped) skipped",
              (.warnings[]? | "  warning: \(.message)")' <<< "$BODY"
       if [[ $(cat "$out/unlisted_connectors") == real ]]; then
         echo "  connectors with no row: NOT switched off. The agent's calls to them reach the real system."
@@ -314,7 +314,7 @@ report() {
   jq -r '"Conversations: \(.summary.tasks.completed) of \(.summary.tasks.total) finished, \(.summary.tasks.failed) failed to run"' "$REPORT"
   echo "Scores:"
   jq -r '.summary.metrics[]? | "  \(.name): \(.value * 100 | round / 100) (n=\(.sample_count))"' "$REPORT"
-  echo "Per test case:"
+  echo "Per task:"
   jq -r '.tasks[] | "  \(if (.graders | length) > 0 and all(.graders[]; .status == "GRADER_STATUS_PASSED") then "PASS" else "FAIL" end)  \(.task_id)  " + ([.graders[] | "\(.name)=\(.status | sub("GRADER_STATUS_"; "") | ascii_downcase)"] | join(" "))' "$REPORT"
   echo "Failed checks:"
   jq -r '.tasks[] | . as $t | .graders[] | select(.status != "GRADER_STATUS_PASSED") |
@@ -339,7 +339,7 @@ calls() {
     "Summary: \($calls | length) tool calls." + (if ($calls | length) == 0 then "" else " " +
       ($calls | group_by(.went | sub(" \\(.*"; "")) | map("\(length) \(.[0].went | sub(" \\(.*"; ""))") | join(", ")) + "." end),
     (if ($calls | length) == 0 then "No tool was called, so this run says nothing about the connectors."
-     elif ($calls | all(.went == "not recorded")) then "This org'"'"'s reports do not record where a call went. To confirm a call reached the simulator, check that its result contains a record from the test case'"'"'s import_data: eval.sh transcript RUN_ID"
+     elif ($calls | all(.went == "not recorded")) then "This org'"'"'s reports do not record where a call went. To confirm a call reached the simulator, check that its result contains a record from the task'"'"'s seed data: eval.sh transcript RUN_ID"
      elif ($calls | any(.went | test("REAL SYSTEM"))) then "Some calls reached a real system. If that was not intended, give those connectors a simulated row."
      else "Every recorded call went to a simulator." end)' "$REPORT"
 }
@@ -421,8 +421,8 @@ connect() {
   echo "Connected as $(bash "$KIT/token.sh" whoami 2> /dev/null | sed 's/^email: //; s/^name: //' | paste -sd'|' - | awk -F'|' '{print $2 " (" $1 ")"}')."
   [[ -n "$(setting UNLISTED_CONNECTORS)" ]] || connectors > /dev/null 2>&1 || true
   case "$(setting UNLISTED_CONNECTORS)" in
-    real) echo "In this org, any system a test does not mention stays live during the test." ;;
-    off) echo "In this org, any system a test does not mention is switched off during the test." ;;
+    real) echo "In this org, any system the suite does not mention keeps using the existing system during a run." ;;
+    off) echo "In this org, any system the suite does not mention is switched off during a run." ;;
   esac
 }
 
@@ -456,7 +456,7 @@ overview() {
     echo "  $name: config $([[ -f "$dir/config.yaml" ]] && echo yes || echo no), task files $n, last dry run $result, last run $([[ -n "$run" ]] && cat "$run/run_id" 2> /dev/null || echo none)$([[ -n "$run" && -f "$run/report.json" ]] && echo ", report saved" || true)"
     if [[ -z "$next" ]]; then
       if [[ ! -f "$dir/config.yaml" ]] || grep -q '<[A-Z][A-Z _-]*>' <(sed 's/#.*//' "$dir/config.yaml"); then next="environment (finish the config for $name)"
-      elif [[ "$n" == 0 || ( "$n" == 1 && -f "$dir/tasks/hello.yaml" ) ]]; then next="write (test cases for $name)"
+      elif [[ "$n" == 0 || ( "$n" == 1 && -f "$dir/tasks/hello.yaml" ) ]]; then next="write (tasks for $name)"
       elif [[ "$result" != passed ]]; then next="environment (get a dry run of $name to pass)"
       elif [[ -z "$run" ]]; then next="run ($name)"
       elif [[ ! -f "$run/report.json" ]]; then next="run (follow the run of $name to its end)"
