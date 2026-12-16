@@ -17,6 +17,7 @@
 #   7 CHECKSUM_FAILED   the download did not match its published SHA-256, so it was deleted
 #   8 BLOCKED           Node is here but this computer does not let it run
 #   9 START_FAILED      the helper stopped while starting; the log is printed above
+#  10 CHANGED           a file of the window was changed, added or removed (see MANIFEST)
 #
 # Never asks for a password, never runs as administrator, never changes PATH, the system-wide
 # script policy or the registry, and never runs an installer.
@@ -134,9 +135,10 @@ for ($i = 0; $i -lt 60; $i++) {
   if ($line) { Open-Link $line.Substring(5); Finish 0 $line }
   if ($proc.HasExited) {
     $err = if (Test-Path $errLog) { Get-Content $errLog -ErrorAction SilentlyContinue } else { @() }
-    $why = $err | Where-Object { $_ -like "NO_SUITE*" -or $_ -like "PORT_IN_USE*" } | Select-Object -First 1
+    $why = $err | Where-Object { $_ -like "NO_SUITE*" -or $_ -like "PORT_IN_USE*" -or $_ -like "CHANGED*" } | Select-Object -First 1
     if ($why -like "NO_SUITE*") { Finish 4 $why }
     if ($why -like "PORT_IN_USE*") { Finish 5 $why }
+    if ($why -like "CHANGED*") { Finish 10 $why }
     $err | Select-Object -Last 5 | ForEach-Object { Write-Output $_ }
     Finish 9 "START_FAILED: the helper stopped while starting. Log: $errLog"
   }

@@ -17,6 +17,7 @@
 #   7 CHECKSUM_FAILED   the download did not match its published SHA-256, so it was deleted
 #   8 BLOCKED           Node is here but this computer does not let it run
 #   9 START_FAILED      the helper stopped while starting; the log is printed above
+#  10 CHANGED           a file of the window was changed, added or removed (see MANIFEST)
 #
 # Never asks for a password, never uses sudo, never changes PATH or shell profiles, never runs an installer.
 set -uo pipefail
@@ -113,6 +114,7 @@ for _ in $(seq 1 60); do
     # The helper is no longer our child, so its exit code is gone: its last words say why.
     if line=$(grep -m1 '^NO_SUITE' "$log"); then finish 4 "$line"; fi
     if line=$(grep -m1 '^PORT_IN_USE' "$log"); then finish 5 "$line"; fi
+    if line=$(grep -m1 '^CHANGED' "$log"); then finish 10 "$line"; fi
     tail -5 "$log"
     finish 9 "START_FAILED: the helper stopped while starting. Log: $log"
   fi

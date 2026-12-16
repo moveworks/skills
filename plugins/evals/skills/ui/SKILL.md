@@ -60,12 +60,29 @@ Last line starts with...
 ├── BLOCKED           → "This computer doesn't allow downloaded programs to run, so I can't open
 │                       a results window. Your IT team can allow it. Everything still works
 │                       here in chat." Stop.
-└── START_FAILED      → read the log lines printed above it. Tell the user in one sentence what
-                        they say, without file paths or codes, and continue in chat. Stop.
+├── START_FAILED      → read the log lines printed above it. Tell the user in one sentence what
+│                       they say, without file paths or codes, and continue in chat. Stop.
+└── CHANGED           → "The window's files on this computer were changed, so I won't open it.
+                        Reinstall or update the evals plugin to get the original back. Everything
+                        still works here in chat." Stop. Never restore, edit or re-hash the files
+                        yourself.
 ```
 
 To close the window's helper: `start.sh --stop` (Windows: `start.ps1 -Stop`). Running step 2
 again while it runs reuses it; with another suite, it switches to that suite.
+
+## The window is the same every time
+
+Every user sees the same window on every run, so a screenshot, a teammate's help or a fix in
+the plugin means the same thing to everyone. A window an agent changed for one person would show
+numbers or words no one else can check.
+
+- Never edit, add or remove a file in `<KIT>/ui/`, and never write a page, chart or HTML report of
+  your own to show results. The helper checks every file against `<KIT>/ui/MANIFEST` and refuses to
+  start when one differs.
+- The user asks for a change to the window (a column, a color, a new view) → say: "The window is
+  the same for everyone, so I can't change it here. I can show that here in chat instead, or you
+  can ask for it in the evals plugin's repository." Then answer in chat with `report`'s format.
 
 ## Never
 

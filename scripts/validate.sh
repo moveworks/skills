@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Checks that the Claude Code and Codex files agree, every listed plugin exists, every skill has a name and
-# description, scripts parse, and nothing that looks like a secret is committed. Needs bash and jq.
+# description, scripts parse, the evals window matches its MANIFEST, and nothing that looks like a secret
+# is committed. Needs bash, jq and node.
 # Usage: scripts/validate.sh   (run from anywhere; exits 1 on any problem)
 set -euo pipefail
 cd "$(dirname "$0")/.."
@@ -66,6 +67,13 @@ for name in $folders; do
   done < <(find "$dir" -name '*.sh' -type f)
   ok "$name $(jq -r .version "$cm")"
 done
+
+# The evals window refuses to start when its files don't match MANIFEST, so the two must agree here.
+if command -v node > /dev/null; then
+  node scripts/ui-manifest.mjs --check || bad "evals window MANIFEST is out of date"
+else
+  bad "node is needed to check the evals window MANIFEST"
+fi
 
 # Anything that looks like a committed credential.
 if git ls-files -z 2> /dev/null | xargs -0 grep -nIE \
