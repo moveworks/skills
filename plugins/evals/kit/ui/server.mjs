@@ -15,7 +15,11 @@
 // The login stays in this process. The page gets a session key in its link and sends it on every
 // request. The helper listens on 127.0.0.1 only and checks Host and Origin.
 //
-// Exit codes, for start.sh and start.ps1: 4 no suite found, 5 port in use.
+// The window is the same for every user and every run: MANIFEST lists the SHA-256 of every file
+// in this folder, and the helper refuses to start when one was changed, added or removed. It serves
+// the page from memory, so an edit made while it runs doesn't reach the page either.
+//
+// Exit codes, for start.sh and start.ps1: 4 no suite found, 5 port in use, 10 files changed.
 import http from "node:http";
 import crypto from "node:crypto";
 import fs from "node:fs";
@@ -33,6 +37,7 @@ const FILE_RE = /^[A-Za-z0-9_.-]{1,128}\.ya?ml$/;
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 const ISSUE_RE = /^(?<file>[^#\s]+)?(?:#(?<task>\S+))?\s*(?<code>ISSUE_CODE_[A-Z_]+)(?:\s+at\s+(?<path>\S+))?(?:\s*\(line (?<line>\d+)(?:, column (?<col>\d+))?\))?\s*(?<rest>.*)$/;
 const SCHEMA = yaml.CORE_SCHEMA; // no timestamps or other surprises: values round-trip as written
+const PAGE = new Map(); // index.html and static/*, read once at start after the MANIFEST check
 
 // ---------- small helpers ----------
 const args = parseArgs(process.argv.slice(2));
@@ -496,12 +501,12 @@ function serve(app, port) {
     const u = new URL(req.url, `http://${req.headers.host || "x"}`);
     if (!hosts.has(req.headers.host)) return send(res, 403, { error: "Wrong host" });
     if (req.method === "GET" && u.pathname === "/health") return send(res, 200, { ok: true, app: "moveworks-evals", suite: app.suite.root });
-    if (req.method === "GET" && (u.pathname === "/" || u.pathname === "/index.html")) return send(res, 200, fs.readFileSync(path.join(HERE, "index.html")), "text/html; charset=utf-8");
+    if (req.method === "GET" && (u.pathname === "/" || u.pathname === "/index.html")) return send(res, 200, PAGE.get("index.html"), "text/html; charset=utf-8");
     if (req.method === "GET" && u.pathname.startsWith("/static/")) {
       const name = u.pathname.slice(8);
-      const file = path.join(HERE, "static", name);
-      if (!/^[a-z0-9-]+\.(js|css)$/.test(name) || !exists(file)) return send(res, 404, { error: "Not found" });
-      return send(res, 200, fs.readFileSync(file), `${name.endsWith(".js") ? "text/javascript" : "text/css"}; charset=utf-8`);
+      const body = /^[a-z0-9-]+\.(js|css)$/.test(name) && PAGE.get(`static/${name}`);
+      if (!body) return send(res, 404, { error: "Not found" });
+      return send(res, 200, body, `${name.endsWith(".js") ? "text/javascript" : "text/css"}; charset=utf-8`);
     }
     if (!u.pathname.startsWith("/api/")) return send(res, 404, { error: "Not found" });
     if (req.headers.origin && !origins.has(req.headers.origin)) return send(res, 403, { error: "Wrong origin" });
@@ -580,7 +585,29 @@ function openBrowser(url) {
   try { spawn(cmd, argv, { detached: true, stdio: "ignore", windowsHide: true }).on("error", () => {}).unref(); } catch { /* the link is printed anyway */ }
 }
 
+// Every file here except MANIFEST and dotfiles (.DS_Store and the like), as forward-slash paths.
+function uiFiles(dir = HERE, rel = "") {
+  return fs.readdirSync(dir, { withFileTypes: true }).flatMap((e) => {
+    if (e.name.startsWith(".") || (!rel && e.name === "MANIFEST")) return [];
+    const r = rel ? `${rel}/${e.name}` : e.name;
+    return e.isDirectory() ? uiFiles(path.join(dir, e.name), r) : [r];
+  }).sort();
+}
+// Line endings don't count, so a Windows checkout that turned LF into CRLF still matches.
+const fileHash = (rel) => crypto.createHash("sha256").update(fs.readFileSync(path.join(HERE, rel), "utf8").replace(/\r\n/g, "\n")).digest("hex");
+function changedFiles() {
+  const listed = new Map((readText(path.join(HERE, "MANIFEST")) || "").split("\n")
+    .map((l) => l.match(/^([0-9a-f]{64})  (\S+)$/)).filter(Boolean).map((m) => [m[2], m[1]]));
+  if (!listed.size) return ["MANIFEST (missing)"];
+  const here = uiFiles();
+  return [...new Set([...listed.keys(), ...here])].sort().flatMap((f) =>
+    !here.includes(f) ? [`${f} (removed)`] : !listed.has(f) ? [`${f} (added)`] : fileHash(f) !== listed.get(f) ? [`${f} (changed)`] : []);
+}
+
 async function main() {
+  const changed = changedFiles();
+  if (changed.length) { console.error(`CHANGED: the window's files don't match the evals plugin: ${changed.join(", ")}`); process.exit(10); }
+  for (const f of uiFiles()) if (f === "index.html" || f.startsWith("static/")) PAGE.set(f, fs.readFileSync(path.join(HERE, f)));
   const work = path.resolve(args.work);
   const suites = findSuites(work);
   let suiteDir = args.suite ? path.join(work, args.suite) : null;

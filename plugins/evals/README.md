@@ -50,7 +50,7 @@ For Codex and older Claude Code versions, see the [repository README](../../READ
 | `kit/token.sh` | gets access tokens from your credential, and renews them |
 | `kit/simulators.py` | looks up Moveworks simulators, the paths they serve and the fields of their records |
 | `kit/traces.py` | exports every conversation of a run as one file |
-| `kit/ui/` | the window: `start.sh` and `start.ps1` start it, `server.mjs` is its helper (Node, no packages), `index.html` and `static/` are the page |
+| `kit/ui/` | the window: `start.sh` and `start.ps1` start it, `server.mjs` is its helper (Node, no packages), `index.html` and `static/` are the page. `MANIFEST` locks every file: the helper won't start if one differs, so everyone sees the same window. After a deliberate change, run `node scripts/ui-manifest.mjs` from the repo root |
 | `kit/templates/`, `kit/examples/` | the config and test templates, and ready-made tests |
 | `kit/reference/` | what the skills read: shared rules, connector rules, test format |
 | `kit/vendor/yaml/` | PyYAML (MIT), bundled so nothing needs installing |
