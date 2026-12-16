@@ -1,4 +1,4 @@
-# Starter examples: four test cases that work against almost any assistant, with every connector left out
+# Starter examples: four tasks that work against almost any assistant, with every connector left out
 # (use any config that passes a dry run. If the agent needs no connector, see "When no connector should be used at all" in reference/connectors.md). They test behavior, not your data:
 # answering, admitting when nothing matches, following up, and not inventing facts.
 # Replace <YOUR NAME> and <YOUR EMAIL> with the token's user before running.

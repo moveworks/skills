@@ -19,7 +19,7 @@ they are in: the command tries each one, and they rarely know.
 ```
 What did connect print?
 ├── "Connected as ..."            → tell the user they are connected and as whom. Repeat the line
-│                                   about systems staying live or being switched off. Stop.
+│                                   about systems staying connected or being switched off. Stop.
 ├── "nothing to connect with yet" → ask: "Do you have a credential for your Moveworks org, or an
 │                                   access token?"
 │   ├── A credential → ask for these four, one per message, in this order:

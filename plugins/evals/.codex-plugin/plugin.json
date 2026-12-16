@@ -1,7 +1,7 @@
 {
   "name": "evals",
   "version": "0.2.0",
-  "description": "Evaluate your Moveworks agents with the Moveworks Eval API: confirm access, choose pretend data or the live system for each system a plugin talks to, write tests, run them, see why each failure happened and what to change, and check the grading.",
+  "description": "Evaluate your Moveworks agents with the Moveworks Eval API: confirm access, choose simulated or the existing system for each system a plugin talks to, write tasks, run them, see why each failure happened and what to change, and check the grading.",
   "author": {
     "name": "Moveworks",
     "url": "https://www.moveworks.com"
@@ -20,7 +20,7 @@
   "interface": {
     "displayName": "Moveworks Evals",
     "shortDescription": "Evaluate your Moveworks agents with the Eval API, in plain conversation",
-    "longDescription": "Six skills that take you from a credential to results you can act on: setup (confirm access), environment (pretend data or the live system for each system a plugin talks to), write (tests, each a question and how it is graded), run, report (what the assistant did, what failed, what to change, plus a trace export), and calibrate (reword grading you disagree with).",
+    "longDescription": "Six skills that take you from a credential to results you can act on: setup (confirm access), environment (simulated or the existing system for each system a plugin talks to), write (tasks, each a question and how it is graded), run, report (what the assistant did, what failed, what to change, plus a trace export), and calibrate (reword grading you disagree with).",
     "developerName": "Moveworks",
     "category": "Developer Tools",
     "capabilities": [

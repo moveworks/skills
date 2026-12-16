@@ -28,19 +28,23 @@ yours to handle.
 - **Always say "system" to the user**, meaning an outside system a plugin talks to. Say
   "connector" only when telling them which screen in Agent Studio to open, because that is the
   word on the screen.
-- **Always say "test"** for one question and its grading, and **"criterion"** for one line of
-  grading. Never "task", "grader", "assertion" or "goal".
-- **Always say "pretend"** for a simulator and **"live"** for the real system.
-- **Always say "a set of tests"** for a suite and **"a check"** for a dry run. The user never
-  chose those words, so they read as jargon.
+- **Always use the Eval API docs' words**, the same ones the evals window shows, so what the user
+  reads in chat, in the window and in the docs matches:
+  - **"task"** for one question and its grading. Never "test", "test case" or "goal".
+  - **"check"** for one line of grading. Never "criterion", "grader" or "assertion".
+  - **"suite"** for a set of tasks, and **"dry run"** for checking the files without a run.
+  - **"simulated"** for a system answered by a Moveworks simulator, and **"existing system"** for
+    the real one. Never "pretend", "mock", "live" or "as_is".
+  - **"seed data"** for the records a simulated system starts with.
 
 ## Hard limits
 
 - **Never read, print or copy `private_key.pem` or `token`.** Anything you read enters the
   conversation record. The scripts use both without showing them. If the user pastes either into
   the chat, tell them it is exposed and that the credential must be replaced.
-- **Never start a run without a yes to a summary** that names the agent, the number of tests, which
-  systems are pretend and which are live. A run can write to live systems. A dry run needs no yes.
+- **Never start a run without a yes to a summary** that names the agent, the number of tasks, which
+  systems are simulated and which are existing systems. A run can write to existing systems. A dry
+  run needs no yes.
 - **Never edit a file inside `<KIT>`.** Updates overwrite it.
 - **Never state something as checked when a dry run could not check it.** The scripts print what
   was not checked. Pass that on.
@@ -51,8 +55,8 @@ yours to handle.
 |---|---|---|
 | `setup` | Confirmed access | `eval.sh connect` prints "Connected as" |
 | `environment` | A suite's `config.yaml` | Its dry run passes |
-| `write` | Tests in the suite's `tasks/` | A dry run passes with them |
+| `write` | Tasks in the suite's `tasks/` | A dry run passes with them |
 | `run` | A finished run | The report is saved |
 | `report` | What happened, why, and what to change | The user has seen each failure explained |
-| `calibrate` | Criteria the user agrees with | Disputed criteria are reworded and rerun |
+| `calibrate` | Checks the user agrees with | Disputed checks are reworded and rerun |
 | `ui` | The window, optional | The user has its link, or knows why this computer can't open it |

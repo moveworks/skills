@@ -9,9 +9,9 @@ answers differently from this page, believe the API and tell the user.
 A plugin does its work by calling outside systems. Each call goes through a connector. During an
 eval you decide, connector by connector, where those calls go:
 
-- **Simulated.** Calls go to a Moveworks simulator that starts empty for every test case and is
-  loaded with that test case's own records. Answers are known in advance, and nothing real changes.
-- **Real.** Calls go to the real system with real data. Anything the agent writes is really written.
+- **Simulated.** Calls go to a Moveworks simulator that starts empty for every task and is
+  loaded with that task's own records. Answers are known in advance, and nothing real changes.
+- **Existing system.** Calls go to the real system with real data. Anything the agent writes is really written.
 - **No row.** The config says nothing about the connector. What happens then depends on the org.
 
 The person usually thinks "I want to test this plugin", not "I want to map this connector". So the
@@ -54,15 +54,15 @@ connector the agent uses that the config missed. Cancel the run afterwards.
 
 ## Choosing for each connector
 
-Ask the user to choose simulated or real for each connector, and say what the choice costs:
+Ask the user to choose simulated or existing system for each connector, and say what the choice costs:
 
-- Choose **simulated** when the test cases need known answers, or when the plugin writes anything.
-- Choose **real** only for connectors the test cases read from, when the point is to test against
+- Choose **simulated** when the tasks need known answers, or when the plugin writes anything.
+- Choose **existing system** only for connectors the tasks read from, when the point is to test against
   the org's real content. Expected answers can drift as that content changes.
-- A test case's `import_data` reaches only simulated connectors. A real connector never sees it.
+- A task's `import_data` reaches only simulated connectors. An existing system never sees it.
 
 Built-in plugins, such as ticket updates, password resets and handoffs, do not go through
-connectors. They act for real in the org whatever the config says, so test cases should not ask
+connectors. They act for real in the org whatever the config says, so tasks should not ask
 for them unless that is intended.
 
 ## Finding the simulator
@@ -79,7 +79,7 @@ swapped during an eval. The path the action calls stays the same, so the simulat
 
 If no simulator serves the path, the connector cannot be simulated yet. Fill in
 `<KIT>/templates/request-simulator.md` with the user and tell them to send it to their Moveworks
-team. Until then, keep the connector real for test cases that only read, or leave those test cases out.
+team. Until then, keep the connector as an existing system for tasks that only read, or leave those tasks out.
 
 ## Writing the rows
 
@@ -134,12 +134,12 @@ A passing dry run does **not** prove:
 - in an org that switches unlisted connectors off, that a row matches its connector at all, or that
   its `eval_URL` is a simulator address.
 
-## Proving the config with a check run
+## Proving the config with a proof run
 
-So finish with a check run: one test case, run for real, that can only pass if the calls reached
+So finish with a proof run: one task, run for real, that can only pass if the calls reached
 the simulator. Skip it when no connector is simulated, because there is nothing to prove.
 
-1. Take one test case per simulated connector. Give each a record in `import_data` with a value
+1. Take one task per simulated connector. Give each a record in `import_data` with a value
    nobody could guess, such as a made-up booking code, and have the simulated employee ask for it.
    Add a check that the reply contains that value.
 2. Run it: `bash <KIT>/eval.sh start <suite>`, after the user's yes.
@@ -150,7 +150,7 @@ the simulator. Skip it when no connector is simulated, because there is nothing 
    - In an org whose reports do not record where calls went, the made-up value is the proof: if
      the agent's reply or the tool's result contains it, the call reached the simulator.
 4. A call that returned real data, an error, or nothing means the row for that connector is wrong.
-   Fix it and run the check again.
+   Fix it and do the proof run again.
 
 ## Dry run problems and their fixes
 

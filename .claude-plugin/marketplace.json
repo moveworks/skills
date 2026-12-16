@@ -11,7 +11,7 @@
     {
       "name": "evals",
       "source": "./plugins/evals",
-      "description": "Evaluate your Moveworks agents with the Moveworks Eval API: confirm access, choose pretend data or the live system for each system a plugin talks to, write tests, run them, see why each failure happened and what to change, and check the grading.",
+      "description": "Evaluate your Moveworks agents with the Moveworks Eval API: confirm access, choose simulated or the existing system for each system a plugin talks to, write tasks, run them, see why each failure happened and what to change, and check the grading.",
       "version": "0.2.0",
       "category": "development",
       "homepage": "https://docs.moveworks.com/api-reference/alpha-eval-api/overview"

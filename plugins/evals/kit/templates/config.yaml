@@ -1,5 +1,5 @@
-# Eval config: one per suite. It says which agent to test, who the test runs as, and what happens
-# to each connector the agent can reach while the test runs.
+# Eval config: one per suite. It says which agent to test, whose account the conversations use,
+# and what happens to each connector the agent can reach during a run.
 # Fill in every <PLACEHOLDER>. eval.sh refuses to submit while any are left.
 
 title: <A NAME FOR THIS RUN>            # the label in reports and run lists
@@ -16,7 +16,7 @@ scoped_agent_id: <AGENT ID>              # the agent under test: the long code a
 # One row per connector. A connector is the saved link from Moveworks to one outside system, set up
 # in Agent Studio. Each row makes one of two choices:
 #
-#   Simulated: calls go to a Moveworks simulator loaded with the test case's own data.
+#   Simulated: calls go to a Moveworks simulator loaded with the task's own seed data.
 #     - name: <any label>
 #       original_URL: <the connector's base URL, exactly as Agent Studio shows it>
 #       eval_URL: https://marketplace.moveworks.com/api/purple-suite/<simulator>
