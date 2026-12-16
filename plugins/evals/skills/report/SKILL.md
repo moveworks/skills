@@ -25,6 +25,7 @@ bash <KIT>/eval.sh transcript <run id> <test id>  # one conversation with every 
    - **What failed:** the criterion, what was expected, and what happened instead.
      "Expected 43 new bookings. None were made."
    - **What to change:** one concrete action.
+4. **The window**, once per session: offer to show the results in a window (the `ui` skill).
 
 The judge returns pass or fail for each criterion and never a reason. Every explanation you give
 is yours, from the conversation. Say it as what happened, never as what the judge thought.

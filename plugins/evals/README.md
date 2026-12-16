@@ -17,6 +17,7 @@ Each one produces a single thing the next one needs.
 | `run` | "Run my tests" | A finished run. Nothing starts without your yes. |
 | `report` | "Why did these fail?" | For each test: what the assistant said and did, which criterion failed and why, and what to change. Also a trace file of every conversation. |
 | `calibrate` | "This should have passed" | Grading criteria reworded where you and the grader disagree. |
+| `ui` | "Show my results in a window" | A window in your browser with your tests, runs, why each failed and what changed since the last run. Optional: everything else works in chat. |
 
 ## Before you start
 
@@ -25,6 +26,8 @@ Each one produces a single thing the next one needs.
   The `setup` skill tells you what to ask your admin for if you have neither. Moveworks documents
   credentials [here](https://docs.moveworks.com/api-reference/conversations-api/set-up-service-to-service-authentication).
 - `bash`, `curl`, `jq`, `openssl` and `python3` are installed. The scripts run on your own computer.
+- The `ui` window needs Node 18 or later. If the computer has none, the agent asks before it downloads
+  a copy into `~/.moveworks/runtime/`. No admin rights needed, and nothing else changes.
 
 Never paste a private key or token into the chat. The scripts read them from files and never print them.
 
@@ -42,14 +45,16 @@ For Codex and older Claude Code versions, see the [repository README](../../READ
 
 | Path | What it is |
 |---|---|
-| `skills/` | the six skills |
+| `skills/` | the seven skills |
 | `kit/eval.sh` | every Eval API call, and the state of your work folder (`bash eval.sh --help`) |
 | `kit/token.sh` | gets access tokens from your credential, and renews them |
 | `kit/simulators.py` | looks up Moveworks simulators, the paths they serve and the fields of their records |
 | `kit/traces.py` | exports every conversation of a run as one file |
+| `kit/ui/` | the window: `start.sh` and `start.ps1` start it, `server.mjs` is its helper (Node, no packages), `index.html` and `static/` are the page |
 | `kit/templates/`, `kit/examples/` | the config and test templates, and ready-made tests |
 | `kit/reference/` | what the skills read: shared rules, connector rules, test format |
 | `kit/vendor/yaml/` | PyYAML (MIT), bundled so nothing needs installing |
+| `kit/ui/vendor/` | js-yaml (MIT), the same for the window |
 
 Your work goes in a `moveworks-evals/` folder where you start your session. Keys and tokens stay
 in `~/.moveworks/eval_api/`.

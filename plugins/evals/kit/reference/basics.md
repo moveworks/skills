@@ -55,3 +55,4 @@ yours to handle.
 | `run` | A finished run | The report is saved |
 | `report` | What happened, why, and what to change | The user has seen each failure explained |
 | `calibrate` | Criteria the user agrees with | Disputed criteria are reworded and rerun |
+| `ui` | The window, optional | The user has its link, or knows why this computer can't open it |

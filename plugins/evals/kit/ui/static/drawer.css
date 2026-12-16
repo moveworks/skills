@@ -1,0 +1,108 @@
+/* Raw-data drawer and Advanced toggle. Owner: drawer. */
+
+/* ---------- Raw button (rendered by rawBtn) ---------- */
+.btn.rawbtn { color: var(--faint); font-weight: 500; gap: 5px; padding: 0 8px; }
+.btn.rawbtn svg { width: 14px; height: 14px; }
+.btn.rawbtn:hover:not(:disabled) { color: var(--accent); }
+
+/* ---------- Advanced toggle in the sidebar ---------- */
+.advtoggle { display: flex; align-items: center; gap: 10px; width: 100%; padding: 8px 10px; border: 0; border-radius: var(--r-sm); background: none; cursor: pointer; text-align: left; color: var(--text); }
+.advtoggle:hover { background: color-mix(in oklch, var(--text) 5%, transparent); }
+.advtoggle-t { display: block; font-size: 13px; font-weight: 550; line-height: 1.3; }
+.advtoggle-h { display: block; font-size: 11.5px; color: var(--muted); line-height: 1.35; }
+.advswitch { position: relative; width: 30px; height: 18px; border-radius: 9px; flex: none; background: var(--line-2); transition: background-color .15s ease-out; }
+.advswitch i { position: absolute; top: 2px; left: 2px; width: 14px; height: 14px; border-radius: 50%; background: #fff; box-shadow: 0 1px 2px rgb(0 0 0 / .25); transition: transform .18s cubic-bezier(.23, 1, .32, 1); }
+.advtoggle[aria-checked="true"] .advswitch { background: var(--accent); }
+.advtoggle[aria-checked="true"] .advswitch i { transform: translateX(12px); }
+
+/* ---------- drawer shell ---------- */
+:root { --rawd-w: 520px; }
+.rawd { container-type: inline-size; }
+.rawd { position: fixed; top: 0; right: 0; bottom: 0; width: var(--rawd-w); max-width: 100vw; z-index: 30;
+  display: flex; flex-direction: column; background: var(--panel); box-shadow: var(--shadow-pop); border-left: 1px solid var(--line);
+  transform: translateX(100%); visibility: hidden;
+  transition: transform .2s cubic-bezier(.23, 1, .32, 1), visibility 0s linear .2s; }
+.rawd.open { transform: none; visibility: visible; transition: transform .2s cubic-bezier(.23, 1, .32, 1), visibility 0s; }
+.rawd [hidden] { display: none !important; }
+@media (prefers-reduced-motion: reduce) { .rawd, .rawd.open { transition: none; } }
+
+/* Push the app aside while the drawer is open (only when there is room; see updatePush). */
+body.rawd-push .shell { padding-right: var(--rawd-w); }
+/* Keep an open form sheet visible to the left of the drawer. */
+body.rawd-open .sheet.open { right: max(0px, min(var(--rawd-w), calc(100vw - 580px))); }
+body.rawd-resizing, body.rawd-resizing * { cursor: col-resize !important; user-select: none !important; }
+
+.rawd-grip { position: absolute; top: 0; bottom: 0; left: -4px; width: 8px; cursor: col-resize; z-index: 2; touch-action: none; }
+.rawd-grip::after { content: ""; position: absolute; top: 0; bottom: 0; left: 3px; width: 2px; background: transparent; transition: background-color .15s; }
+.rawd-grip:hover::after, .rawd-grip:focus-visible::after, body.rawd-resizing .rawd-grip::after { background: var(--accent); }
+.rawd-grip:focus-visible { outline: none; }
+
+.rawd-head { display: flex; gap: 12px; align-items: flex-start; padding: 16px 16px 12px 20px; border-bottom: 1px solid var(--line); }
+.rawd-eyebrow { display: flex; align-items: center; gap: 5px; font-size: 11.5px; font-weight: 600; color: var(--faint); letter-spacing: .02em; }
+.rawd-eyebrow svg { width: 13px; height: 13px; }
+.rawd-title { font-size: 15.5px; font-weight: 600; margin: 2px 0 0; line-height: 1.3; overflow-wrap: anywhere; }
+.rawd-meta { font-size: 12px; color: var(--muted); margin-top: 2px; }
+.rawd-meta:empty { display: none; }
+.rawd-acts { display: flex; gap: 2px; align-items: center; flex: none; }
+.rawd .btn.sm { height: 28px; padding: 0 8px; gap: 5px; }
+.rawd .btn svg { width: 14px; height: 14px; }
+.rawd .btn.done { color: var(--ok); }
+
+.rawd-tabbar { display: flex; align-items: center; gap: 8px; padding: 8px 12px 0 16px; border-bottom: 1px solid var(--line); flex: none; }
+.rawd-tabbar > .btn { margin-bottom: 6px; flex: none; }
+.rawd-tabs { display: flex; gap: 2px; flex: 1; min-width: 0; overflow-x: auto; scrollbar-width: none; }
+.rawd-tabs [role="tab"] { border: 0; background: none; padding: 7px 10px 9px; font-size: 13px; font-weight: 550; color: var(--muted); cursor: pointer; white-space: nowrap; border-radius: 6px 6px 0 0; box-shadow: inset 0 -2px 0 transparent; transition: color .15s, box-shadow .15s; }
+.rawd-tabs [role="tab"]:hover { color: var(--text); }
+.rawd-tabs [role="tab"][aria-selected="true"] { color: var(--text); box-shadow: inset 0 -2px 0 var(--accent); }
+
+.rawd-tools { display: flex; align-items: center; gap: 4px; padding: 10px 12px 10px 16px; border-bottom: 1px solid var(--line); flex: none; }
+.rawd-tools > .rawd-filter { margin-right: 6px; }
+.rawd-tools > .btn { flex: none; }
+.rawd-filter { display: flex; align-items: center; gap: 2px; flex: 1 1 160px; min-width: 0; height: 30px; padding: 0 3px 0 9px; border-radius: 7px; background: var(--sunken); box-shadow: inset 0 0 0 1px var(--line); transition: box-shadow .15s; }
+.rawd-filter:focus-within { box-shadow: inset 0 0 0 1px var(--accent), 0 0 0 3px var(--accent-soft); }
+.rawd-filter > svg { width: 14px; height: 14px; color: var(--faint); flex: none; }
+.rawd-filter input { flex: 1; min-width: 0; height: 100%; border: 0; background: none; padding: 0 4px 0 7px; font-size: 13px; }
+.rawd-filter input:focus { outline: none; }
+.rawd-filter input::placeholder { color: var(--faint); }
+.rawd-count { font-size: 12px; color: var(--muted); padding: 0 2px; white-space: nowrap; flex: none; }
+.rawd-count:empty { display: none; }
+.rawd-nav { display: inline-flex; flex: none; }
+.rawd-nav .iconbtn { width: 24px; height: 24px; }
+
+.rawd-body { flex: 1; min-height: 0; overflow: auto; padding: 10px 12px 40px 10px; overscroll-behavior: contain; }
+.rawd-body:focus { outline: none; }
+.rawd-empty { color: var(--muted); padding: 10px; margin: 0; }
+
+/* ---------- JSON tree ---------- */
+.jt { font: 12.5px/1.6 var(--mono); color: var(--text); }
+.jt-kids { margin-left: 13px; padding-left: 9px; border-left: 1px solid var(--line); }
+.jt-n.jt-leaf { padding: 1px 4px 1px 21px; white-space: pre-wrap; overflow-wrap: anywhere; word-break: break-word; }
+.jt-row { display: flex; align-items: flex-start; gap: 6px; min-width: 0; border-radius: 5px; }
+.jt-row:hover { background: color-mix(in oklch, var(--text) 4%, transparent); }
+.jt-t { display: inline-flex; align-items: center; gap: 2px; padding: 1px 4px 1px 0; border: 0; background: none; font: inherit; color: inherit; cursor: pointer; border-radius: 5px; text-align: left; flex: none; max-width: 100%; }
+.jt-t svg { width: 13px; height: 13px; color: var(--faint); flex: none; margin: 0 4px; transition: transform .12s ease-out; }
+.jt-t[aria-expanded="true"] svg { transform: rotate(90deg); }
+.jt-t.jt-empty { cursor: default; padding-left: 21px; }
+.jt-t:focus-visible { outline: 2px solid var(--accent); outline-offset: 0; }
+.jt-k { color: var(--accent); overflow-wrap: anywhere; }
+.jt-i { color: var(--faint); }
+.jt-p { color: var(--faint); }
+.jt-c { color: var(--faint); margin-left: 6px; font-size: 11.5px; }
+.jt-pre { color: var(--faint); flex: 1; min-width: 0; padding: 1px 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-size: 11.5px; }
+.jt-str { color: var(--ok); }
+.jt-num { color: var(--warn); }
+.jt-bool { color: var(--bad); }
+.jt-null { color: var(--faint); font-style: italic; }
+.jt-cp { margin-left: auto; flex: none; width: 22px; height: 22px; border: 0; border-radius: 5px; background: none; color: var(--faint); cursor: pointer; display: grid; place-items: center; opacity: 0; transition: opacity .12s; }
+.jt-cp svg { width: 13px; height: 13px; }
+.jt-row:hover .jt-cp, .jt-cp:focus-visible { opacity: 1; }
+.jt-cp:hover { color: var(--text); background: var(--sunken); }
+@media (hover: none) { .jt-cp { opacity: .6; } }
+.jt-more { border: 0; background: none; padding: 1px 4px; margin: 1px 0 1px 17px; font: 12px/1.5 system-ui, sans-serif; color: var(--accent); cursor: pointer; border-radius: 5px; }
+.jt-leaf .jt-more { margin-left: 4px; }
+.jt-more:hover { text-decoration: underline; text-underline-offset: 2px; }
+mark.jt-m { background: var(--warn-soft); color: inherit; border-radius: 2px; box-shadow: 0 0 0 1px color-mix(in oklch, var(--warn) 45%, transparent); }
+mark.jt-m.cur { background: var(--warn); color: var(--panel); }
+
+/* Narrow drawer: icon-only toolbar buttons (they keep a title tooltip). */
+@container (max-width: 480px) { .rawd-tools > .btn span, .rawd-acts .btn span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; } }
