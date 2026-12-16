@@ -61,7 +61,7 @@ function testTitle(t) {
   const u = t?.user_agent?.user_turns?.[0]?.utterance;
   if (u) return u;
   const p = (t?.user_agent?.user_agent_prompt || "").split("\n").map((s) => s.trim()).filter(Boolean);
-  return p[1] || p[0] || t?.goal_id || "Untitled test";
+  return p[1] || p[0] || t?.goal_id || "Untitled task";
 }
 function testWho(t) {
   const p = (t?.user_agent?.user_agent_prompt || "").split("\n")[0].trim();
@@ -153,20 +153,20 @@ function md(src) {
 function issueFix(i) {
   const p = i.path || "";
   const map = {
-    ISSUE_CODE_MISSING_REQUIRED_FIELD: p.startsWith("import_data") ? "Every test needs some starting data. Open the test, then Advanced → Starting data, and add at least one record."
-      : p.startsWith("connector_map") ? "A system in Setup is missing its address. For a real system, fill in its original address (for example https://yourinstance.service-now.com)."
+    ISSUE_CODE_MISSING_REQUIRED_FIELD: p.startsWith("import_data") ? "Every task needs some seed data. Open the task, then Advanced → Seed data, and add at least one record."
+      : p.startsWith("connector_map") ? "A system in Setup is missing its address. For an existing system, fill in its original address (for example https://yourinstance.service-now.com)."
       : `Something required is missing: ${p || "see the message"}.`,
     ISSUE_CODE_MALFORMED_YAML: "The file can't be read. Open it with Advanced → Edit as YAML and fix the formatting near the line shown.",
     ISSUE_CODE_UNKNOWN_FIELD: `"${p}" isn't something the Eval API understands. Remove it, or check the spelling.`,
     ISSUE_CODE_REQUESTOR_NOT_EVAL_USER: "In Setup, \"Runs as\" must be the same person your credential belongs to.",
-    ISSUE_CODE_UNMAPPED_CONNECTOR: "Add this system in Setup and choose Simulated or Real system.",
+    ISSUE_CODE_UNMAPPED_CONNECTOR: "Add this system in Setup and choose Simulated or Existing system.",
     ISSUE_CODE_CONNECTOR_UNRESOLVABLE: "Setup lists a system this agent doesn't use. Check its name in Setup.",
-    ISSUE_CODE_CONNECTOR_MODE_INVALID: "Choose Simulated or Real system for this system in Setup.",
-    ISSUE_CODE_NO_MOCK_AVAILABLE: "There's no simulator for this system. Use Real system, or pick a different simulator.",
-    ISSUE_CODE_AS_IS_CONNECTOR_NOT_ALLOWED: "Your org doesn't allow real systems in evals. Switch this system to Simulated.",
+    ISSUE_CODE_CONNECTOR_MODE_INVALID: "Choose Simulated or Existing system for this system in Setup.",
+    ISSUE_CODE_NO_MOCK_AVAILABLE: "There's no simulator for this system. Use Existing system, or pick a different simulator.",
+    ISSUE_CODE_AS_IS_CONNECTOR_NOT_ALLOWED: "Your org doesn't allow existing systems in evals. Switch this system to Simulated.",
     ISSUE_CODE_UNSUPPORTED_PLATFORM: "This agent needs a different platform. Agents with MCP connectors need Hera.",
     ISSUE_CODE_UNPREFIXED_JUDGE_ASSERTION: "Either every \"good answer\" line starts with a category (like \"Tone:\") or none do.",
-    ISSUE_CODE_FILE_TOO_LARGE: "This file is too big. Split the tests into smaller files.",
+    ISSUE_CODE_FILE_TOO_LARGE: "This file is too big. Split the tasks into smaller files.",
   };
   return map[i.code] || "See the message for details.";
 }
@@ -178,12 +178,14 @@ window.addEventListener("hashchange", render);
 
 function render() {
   const root = document.getElementById("root");
-  if (!KEY) { root.innerHTML = gate("Open this app from the link your coding agent gave you.", "Ask your coding agent to open the evals window. Its link carries a one-time key, so other websites can't use your login."); return; }
+  if (!KEY) { root.innerHTML = gate("Open this app from the link the helper printed.", "Run <code>uv run server.py --workspace …</code> and use the link it shows. The link carries a one-time key, so other websites can't use your credential."); return; }
   if (!S) { root.innerHTML = `<div class="gate"><div class="row"><span class="spinner"></span><span class="muted">Loading your workspace…</span></div></div>`; return; }
-  const [view = "overview", a, b] = route();
+  let [view = "home", a, b] = route();
+  if (!view) view = "home";
   const keep = {}; document.querySelectorAll("[data-keep-scroll]").forEach((n) => { keep[n.dataset.keepScroll] = n.scrollTop; });
   root.innerHTML = `<div class="shell">${sidebar(view)}<main class="main" id="main">${
-    view === "tests" ? pageTests() : view === "runs" && a ? pageRun(a, b) : view === "runs" ? pageRuns() : view === "compare" ? pageCompare(a, b) : view === "setup" ? pageSetup() : pageOverview()
+    view === "tests" ? pageTests() : view === "runs" && a ? pageRun(a, b) : view === "runs" ? pageRuns() : view === "compare" ? pageCompare(a, b) : view === "setup" ? pageSetup()
+      : view === "overview" ? pageOverview() : view === "allruns" ? pageAllRuns() : view === "connections" ? pageConnections() : pageHome()
   }</main></div>`;
   document.querySelectorAll("[data-keep-scroll]").forEach((n) => { if (keep[n.dataset.keepScroll] != null) n.scrollTop = keep[n.dataset.keepScroll]; });
   if (typeof afterRender === "function") afterRender(view, a, b);
@@ -196,21 +198,27 @@ function topbar(crumbs, right = "") {
 function gate(title, text) { return `<div class="gate"><div style="max-width:440px"><h1>${title}</h1><p class="lede">${text}</p></div></div>`; }
 
 function sidebar(view) {
-  const live = S.runs.filter(isLive);
-  const nav = (id, label, icon, count) => `<a href="#/${id}" ${view === id || (id === "runs" && view === "compare") ? 'aria-current="page"' : ""}>${ico(icon)}<span>${label}</span>${count != null ? `<span class="count">${count}</span>` : ""}</a>`;
-  const label = S.agent.label || "Your agent";
-  const initials = label.split(/\s+/).filter(Boolean).slice(0, 2).map((w) => w[0]).join("").toUpperCase();
-  const conn = S.auth.ok ? "ok" : S.auth.ok === false ? "bad" : "";
+  const live = S.runs.filter(isLive), inSuite = SUITE_VIEWS.has(view);
+  const nav = (id, label, icon, count, cls = "") => `<a class="${cls}" href="#/${id}" ${view === id || (id === "runs" && view === "compare") ? 'aria-current="page"' : ""}>${ico(icon)}<span>${label}</span>${count != null ? `<span class="count">${count}</span>` : ""}</a>`;
+  const bad = orgs().filter((c) => !c.ok);
+  const top = multiOrg() ? `${orgs().length} orgs` : orgs()[0]?.id || "No org yet";
   const since = (r) => ts(r.status.lifecycle.started_at || r.status.lifecycle.created_at);
+  const suites = (S.suites || []).map((x) => {
+    const on = x.id === S.suite?.id && inSuite, flag = x.last && x.last.passed == null && x.last.status === "EVAL_RUN_STATUS_FAILED";
+    return `<button class="suite-link" data-act="open-suite" data-suite="${esc(x.id)}" ${on ? 'aria-current="true"' : ""}><span class="grow clamp1">${esc(x.name)}</span>${x.toReview ? `<span class="count warn-t" title="${x.toReview} to review">${x.toReview}</span>` : flag ? `<span class="dot bad" title="The last run didn't start"></span>` : ""}</button>
+      ${on ? `<div class="subnav">${nav("overview", "Overview", "home")}${nav("tests", "Tasks", "tests", allTests().length)}${nav("runs", "Runs", "runs", S.runs.length)}${nav("setup", "Setup", "setup")}</div>` : ""}`;
+  }).join("");
   return `<nav class="side" aria-label="Main">
-    <a class="agentbox" href="#/setup" title="${esc(label)}: agent settings"><div class="mark" aria-hidden="true">${esc(initials)}</div><div class="grow">
-      <div class="name">${esc(label)}</div>
-      <div class="org"><span class="dot ${conn}"></span>${esc(S.agent.org || "No org set")}${S.auth.ok === false ? " · not connected" : ""}</div></div>${I.updown ? ico("updown").replace("<svg ", '<svg class="updown" ') : ""}</a>
-    <div class="nav">${nav("overview", "Overview", "home")}${nav("tests", "Tests", "tests", allTests().length)}${nav("runs", "Runs", "runs", S.runs.length)}${nav("setup", "Setup", "setup")}</div>
+    <a class="agentbox" href="#/connections" title="Connections"><div class="mark" aria-hidden="true">${ico("tests")}</div><div class="grow">
+      <div class="name">Evals</div>
+      <div class="org"><span class="dot ${bad.length ? "bad" : "ok"}"></span>${esc(top)}${bad.length ? ` · ${bad.length} needs attention` : ""}</div></div></a>
+    <div class="nav">${nav("home", "Home", "home", null)}${nav("allruns", "All runs", "runs", (S.allRuns || []).length)}</div>
+    <div class="nav-h"><span class="grow">Suites</span><button class="iconbtn sm" data-act="new-suite" aria-label="New suite" title="New suite">${ico("plus")}</button></div>
+    <div class="nav suites">${suites}</div>
     <div class="spacer"></div>
     ${live.map((r) => { const p = progress(r); return `<div class="livecard" data-href="#/runs/${r.id}" role="link" tabindex="0" aria-label="Running now: ${esc(runTitle(r))}"><div class="t"><span class="dot live"></span>Running now</div><div class="s clamp1" style="color:var(--text);font-weight:500">${esc(runTitle(r))}</div><div class="bar"><i style="width:${Math.max(8, Math.min(100, ((p.step + .5) / STEPS.length) * 100))}%"></i></div><div class="s row" style="gap:6px"><span class="grow clamp1">${esc(p.label)}</span><span data-tick="elapsed" data-since="${since(r)}">${dur((Date.now() - since(r)) / 1000)}</span></div></div>`; }).join("")}
     <div class="side-foot">${typeof sidebarExtras === "function" ? sidebarExtras() : ""}
-    <div class="ws" title="Workspace: ${esc(S.workspace)}">${I.folder ? ico("folder") : ""}<span>${esc(S.workspace.split("/").slice(-2).join("/"))}</span></div></div>
+      ${nav("connections", "Connections", "setup", bad.length ? "!" : null, bad.length ? "attn" : "")}</div>
   </nav>`;
 }
 
@@ -262,7 +270,7 @@ function liveCard(r, inPage = false) {
       ${inPage ? "" : `<button class="btn sm" data-href="#/runs/${r.id}">Open</button>`}</div>
     <div class="steps">${STEPS.map((s, i) => `<div class="st ${i < p.step ? "done" : i === p.step ? "now" : ""}"><i></i>${s}</div>`).join("")}</div>
     <div class="xs muted">${p.step <= 1 ? "Preparing usually takes about 15 minutes: Moveworks copies your agent so the real one is never changed. " : ""}Updates on its own${next != null ? ` · next check in <span data-tick="next" data-at="${ui.nextPoll[r.id]}">${next}</span> s` : ""}.</div>
-    ${warn.map((w) => `<div class="alert warn">${ico("alert")}<div class="grow"><b>${esc(connectorOf(w) || "A system")} isn't in your Setup</b><span class="small">Its calls will fail in this run, so tests that need it will probably fail. Add it to Setup for next time.</span></div><button class="btn sm" data-href="#/setup">Open Setup</button></div>`).join("")}
+    ${warn.map((w) => `<div class="alert warn">${ico("alert")}<div class="grow"><b>${esc(connectorOf(w) || "A system")} isn't in your Setup</b><span class="small">Its calls will fail in this run, so tasks that need it will probably fail. Add it to Setup for next time.</span></div><button class="btn sm" data-href="#/setup">Open Setup</button></div>`).join("")}
   </div>`;
 }
 
@@ -287,24 +295,24 @@ function renderRunSheet() {
   const needsConfirm = warns.some((w) => /AS_IS/.test(w.code));
   const canStart = c?.ok && !R.checking && (!needsConfirm || R.confirmed) && R.picked.size && !R.starting;
   let checkHtml;
-  if (R.checking) checkHtml = `<div class="row"><span class="spinner"></span><span>Checking your tests and setup… This takes a few seconds and doesn't run anything.</span></div>`;
+  if (R.checking) checkHtml = `<div class="row"><span class="spinner"></span><span>Dry run: checking your tasks and setup… This takes a few seconds and runs no conversations.</span></div>`;
   else if (!c) checkHtml = "";
-  else if (c.error) checkHtml = `<div class="alert bad">${ico("alert")}<div class="grow"><b>The check couldn't run</b><span class="small">${esc(c.error)}</span></div></div>`;
+  else if (c.error) checkHtml = `<div class="alert bad">${ico("alert")}<div class="grow"><b>The dry run couldn't finish</b><span class="small">${esc(c.error)}</span></div></div>`;
   else if (!c.ok) {
     const items = (c.issues || []).filter((i) => i.code);
-    checkHtml = `<div class="alert bad">${ico("alert")}<div class="grow"><b>${items.length || "Some"} thing${items.length === 1 ? "" : "s"} to fix first</b><span class="small">Nothing ran. Fix these, then check again.</span></div></div>
+    checkHtml = `<div class="alert bad">${ico("alert")}<div class="grow"><b>${items.length || "Some"} thing${items.length === 1 ? "" : "s"} to fix first</b><span class="small">Nothing ran. Fix these, then do the dry run again.</span></div></div>
       ${items.map((i) => { const t = allTests().filter((x) => x.file === i.file)[Number(i.task)]; return `<div class="issue"><b>${esc(t ? testTitle(t) : i.file || "Setup")}</b><span class="small">${esc(issueFix(i))}</span>
-        <span class="xs muted" ${i.path ? `title="${esc(i.path)}"` : ""}>${esc(i.file || "")}${i.line ? `, line ${i.line}` : ""}</span>${t ? `<button class="link xs" style="justify-self:start" data-act="edit-test" data-file="${esc(t.file)}" data-goal="${esc(t.goal_id)}">Open this test</button>` : i.path?.startsWith("connector_map") ? `<button class="link xs" style="justify-self:start" data-href="#/setup">Open Setup</button>` : ""}</div>`; }).join("")}`;
+        <span class="xs muted" ${i.path ? `title="${esc(i.path)}"` : ""}>${esc(i.file || "")}${i.line ? `, line ${i.line}` : ""}</span>${t ? `<button class="link xs" style="justify-self:start" data-act="edit-test" data-file="${esc(t.file)}" data-goal="${esc(t.goal_id)}">Open this task</button>` : i.path?.startsWith("connector_map") ? `<button class="link xs" style="justify-self:start" data-href="#/setup">Open Setup</button>` : ""}</div>`; }).join("")}`;
   } else {
     const n = c.body.metadata?.tasks?.accepted ?? R.picked.size;
-    checkHtml = `<div class="alert ok">${ico("check")}<div class="grow"><b>${n} test${n === 1 ? "" : "s"} ready to run</b><span class="small">Your setup and tests look right.</span></div></div>
-      ${needsConfirm ? `<label class="confirm"><input type="checkbox" id="confirm-real" ${R.confirmed ? "checked" : ""}><span class="small"><b>I understand ${real.length} real system${real.length === 1 ? "" : "s"} will be used.</b> Conversations can read and change real records in ${esc(real.map((x) => (x.original_URL || x.name).replace(/^https?:\/\//, "")).join(", "))}.</span></label>` : ""}
+    checkHtml = `<div class="alert ok">${ico("check")}<div class="grow"><b>${n} task${n === 1 ? "" : "s"} ready to run</b><span class="small">Your setup and tasks look right.</span></div></div>
+      ${needsConfirm ? `<label class="confirm"><input type="checkbox" id="confirm-real" ${R.confirmed ? "checked" : ""}><span class="small"><b>I understand ${real.length} existing system${real.length === 1 ? "" : "s"} will be used.</b> Conversations can read and change real records in ${esc(real.map((x) => (x.original_URL || x.name).replace(/^https?:\/\//, "")).join(", "))}.</span></label>` : ""}
       ${warns.some((w) => /OTHER/.test(w.code)) ? `<div class="xs muted">Built-in actions like ticket updates, password resets and handoffs always act for real in your org.</div>` : ""}`;
   }
-  openSheet(`<header><div class="grow"><h2 id="sheet-title">Run tests</h2><p class="lede small">Moveworks runs each test as a conversation with a safe copy of your agent. It usually takes 15 to 40 minutes.</p></div><button class="iconbtn" data-act="close" aria-label="Close">${ico("x")}</button></header>
+  openSheet(`<header><div class="grow"><h2 id="sheet-title">Run tasks</h2><p class="lede small">Moveworks runs each task as a conversation with a safe copy of your agent. It usually takes 15 to 40 minutes.</p></div><button class="iconbtn" data-act="close" aria-label="Close">${ico("x")}</button></header>
     <div class="body">
-      <div class="field"><div class="label">Which tests</div><div class="pick">${tests.map((t) => { const n = passIf(t).length, who = testWho(t); return `<label><input type="checkbox" data-pick="${esc(t.goal_id)}" ${R.picked.has(t.goal_id) ? "checked" : ""}><span class="grow"><span class="pt">${esc(testTitle(t))}</span><span class="xs muted">${who ? `${esc(who)} · ` : ""}${n} check${n === 1 ? "" : "s"}</span></span></label>`; }).join("")}</div></div>
-      <div class="field"><div class="row"><div class="label grow">Check before running</div><button class="btn sm ghost" data-act="recheck" ${R.checking ? "disabled" : ""}>${ico("refresh")}Check again</button></div>${checkHtml}</div>
+      <div class="field"><div class="label">Which tasks</div><div class="pick">${tests.map((t) => { const n = passIf(t).length, who = testWho(t); return `<label><input type="checkbox" data-pick="${esc(t.goal_id)}" ${R.picked.has(t.goal_id) ? "checked" : ""}><span class="grow"><span class="pt">${esc(testTitle(t))}</span><span class="xs muted">${who ? `${esc(who)} · ` : ""}${n} check${n === 1 ? "" : "s"}</span></span></label>`; }).join("")}</div></div>
+      <div class="field"><div class="row"><div class="label grow">Dry run</div><button class="btn sm ghost" data-act="recheck" ${R.checking ? "disabled" : ""}>${ico("refresh")}Dry run again</button></div>${checkHtml}</div>
     </div>
     <footer><span class="xs muted grow">${R.picked.size} of ${tests.length} selected</span><button class="btn ghost" data-act="close">Not now</button><button class="btn primary" data-act="start" ${canStart ? "" : "disabled"}>${R.starting ? `<span class="spinner"></span>Starting…` : `${ico("play")}Start run`}</button></footer>`);
 }
@@ -329,15 +337,16 @@ function openEditor(file, goal) {
   const req = S.config?.requestor || {};
   const blank = { goal_id: `T-${String(allTests().length + 1).padStart(3, "0")}`,
     import_data: { collections: { employees: [{ id: "EMP-001", firstName: (req.name || "").split(" ")[0] || "", lastName: (req.name || "").split(" ").slice(1).join(" "), email: req.email || "" }] } },
-    user_agent: { user_agent_prompt: `You are ${req.name || "an employee"}${req.email ? ` (${req.email})` : ""}.\n`, user_turns: [{ utterance: "" }] },
-    graders: [{ name: "good_answer", type: "llm_as_judge", high_level_behavior: "- " }] };
-  const d = JSON.parse(JSON.stringify(t || blank)); delete d.file; delete d.index;
+    user_agent: { user_agent_prompt: S.suite?.defaults?.person ? `${S.suite.defaults.person.trim()}\n` : `You are ${req.name || "an employee"}${req.email ? ` (${req.email})` : ""}.\n`, user_turns: [{ utterance: "" }] },
+    graders: [{ name: "good_answer", type: "llm_as_judge", high_level_behavior: "- " }],
+    ...(S.suite?.defaults?.date ? { frozen_time: `${S.suite.defaults.date}T09:00:00Z` } : {}) };
+  const d = JSON.parse(JSON.stringify(t || blank)); delete d.file; delete d.index; delete d.drafted;
   const judge = d.graders.find((g) => g.type === "llm_as_judge");
   const lines = judge ? judge.high_level_behavior.split("\n").map((l) => l.replace(/^\s*-\s?/, "")).filter((l, i, a) => l.trim() || a.length === 1) : [""];
   const otherGraders = d.graders.filter((g) => g !== judge);
   ui.editing = { file: file || files[0] || "my-tests.yaml", goal, raw: S.files.find((f) => f.name === file)?.raw, judgeName: judge?.name || "good_answer" };
   const rest = { ...d }; delete rest.goal_id; delete rest.user_agent; delete rest.graders; delete rest.import_data;
-  openSheet(`<header><div class="grow"><h2 id="sheet-title">${t ? "Edit test" : "New test"}</h2><p class="lede small">Describe a conversation in plain words. You don't need to know YAML.</p></div><button class="iconbtn" data-act="close" aria-label="Close">${ico("x")}</button></header>
+  openSheet(`<header><div class="grow"><h2 id="sheet-title">${t ? "Edit task" : "New task"}</h2><p class="lede small">Describe a conversation in plain words. You don't need to know YAML.</p></div><button class="iconbtn" data-act="close" aria-label="Close">${ico("x")}</button></header>
     <form class="body" id="ed" autocomplete="off">
       <div id="ed-changed"></div>
       <div class="field"><label for="ed-prompt">Who is asking, and what do they want?</label><div class="help">Write it as instructions to the simulated person: their name, role, time zone, and goal.</div>
@@ -348,17 +357,17 @@ function openEditor(file, goal) {
       <div class="field"><div class="label">What does a good answer do?</div><div class="help">One check per line. Be specific: "Lists each open ticket with its number" beats "Answers well". An AI judge reads every line.</div>
         <div class="rows" id="ed-checks">${lines.map((l) => lineRow("check", l)).join("")}</div>
         <div><button type="button" class="btn sm ghost" data-add="check">${ico("plus")}Add a check</button></div></div>
-      <div class="field"><label for="ed-file">Saved in</label><div class="help">The test file this test lives in. Type a new name to start a new file.</div><input class="input mono" id="ed-file" list="ed-files" value="${esc(ui.editing.file)}"><datalist id="ed-files">${files.map((f) => `<option value="${esc(f)}">`).join("")}</datalist></div>
+      <div class="field"><label for="ed-file">Saved in</label><div class="help">The task file this task lives in. Type a new name to start a new file.</div><input class="input mono" id="ed-file" list="ed-files" value="${esc(ui.editing.file)}"><datalist id="ed-files">${files.map((f) => `<option value="${esc(f)}">`).join("")}</datalist></div>
       <details class="adv"><summary>${ico("chev")}Advanced</summary><div class="inner">
-        <div class="field"><label for="ed-id">Short name</label><div class="help">How results refer to this test. Must be unique.</div><input class="input mono" id="ed-id" value="${esc(d.goal_id || "")}" required></div>
-        <div class="field"><label for="ed-seed">Starting data</label><div class="help">Records the simulated systems start with, as JSON. Every test needs at least one.</div><textarea class="input code" id="ed-seed" spellcheck="false">${esc(JSON.stringify(d.import_data || { collections: {} }, null, 2))}</textarea></div>
+        <div class="field"><label for="ed-id">Short name</label><div class="help">How results refer to this task. Must be unique.</div><input class="input mono" id="ed-id" value="${esc(d.goal_id || "")}" required></div>
+        <div class="field"><label for="ed-seed">Seed data</label><div class="help">Records the simulated systems start with, as JSON. Every task needs at least one.</div><textarea class="input code" id="ed-seed" spellcheck="false">${esc(JSON.stringify(d.import_data || { collections: {} }, null, 2))}</textarea></div>
         <div class="field"><label for="ed-other">Other checks (data and tool checks)</label><div class="help">As JSON. Leave as [] if you only use the checks above.</div><textarea class="input code" id="ed-other" spellcheck="false" style="min-height:90px">${esc(JSON.stringify(otherGraders, null, 2))}</textarea></div>
         <div class="field"><label for="ed-rest">Other fields (like frozen_time)</label><textarea class="input code" id="ed-rest" spellcheck="false" style="min-height:70px">${esc(JSON.stringify(rest, null, 2))}</textarea></div>
         ${t ? `<div><button type="button" class="btn sm ghost" data-act="raw-file" data-file="${esc(file)}">Edit the whole file as YAML</button></div>` : ""}
       </div></details>
       <div id="ed-err"></div>
     </form>
-    <footer>${t ? `<button class="btn danger" data-act="delete-test">${ico("trash")}Delete</button>` : ""}<span class="grow"></span><button class="btn ghost" data-act="close">Cancel</button><button class="btn primary" data-act="save-test">${t ? "Save changes" : "Add test"}</button></footer>`);
+    <footer>${t ? `<button class="btn danger" data-act="delete-test">${ico("trash")}Delete</button>` : ""}<span class="grow"></span><button class="btn ghost" data-act="close">Cancel</button><button class="btn primary" data-act="save-test">${t ? "Save changes" : "Add task"}</button></footer>`);
 }
 const lineRow = (kind, v) => `<div class="r"><input class="input" data-line="${kind}" value="${esc(v || "")}" placeholder="${kind === "turn" ? "What IT tickets do I have open?" : "Lists each open ticket with its number"}"><button type="button" class="iconbtn" data-del-line aria-label="Remove">${ico("x")}</button></div>`;
 async function saveTest() {
@@ -369,18 +378,18 @@ async function saveTest() {
     const turns = [...document.querySelectorAll('[data-line="turn"]')].map((i) => i.value.trim()).filter(Boolean);
     if (!$("ed-prompt").value.trim()) throw new Error("Describe who is asking.");
     if (!checks.length) throw new Error("Add at least one thing a good answer does.");
-    const task = { goal_id: $("ed-id").value.trim(), ...parse("ed-rest", "Other fields"), import_data: parse("ed-seed", "Starting data"),
+    const task = { goal_id: $("ed-id").value.trim(), ...parse("ed-rest", "Other fields"), import_data: parse("ed-seed", "Seed data"),
       user_agent: { user_agent_prompt: $("ed-prompt").value.replace(/\s*$/, "\n"), ...(turns.length ? { user_turns: turns.map((u) => ({ utterance: u })) } : {}) },
       graders: [{ name: ui.editing.judgeName, type: "llm_as_judge", high_level_behavior: checks.map((c) => `- ${c}`).join("\n") + "\n" }, ...(parse("ed-other", "Other checks") || [])] };
     const file = $("ed-file").value.trim();
     if (ui.editing.goal && file !== ui.editing.file) { await api("PUT", "/api/tasks", { file, original_goal_id: null, task }); await api("DELETE", `/api/tasks?file=${encodeURIComponent(ui.editing.file)}&goal_id=${encodeURIComponent(ui.editing.goal)}`); }
     else await api("PUT", "/api/tasks", { file, original_goal_id: ui.editing.goal, task });
-    closeSheet(); toast(ui.editing?.goal ? "Test saved" : "Test saved"); await refreshState();
+    closeSheet(); toast(ui.editing?.goal ? "Task saved" : "Task saved"); await refreshState();
   } catch (e) { err.innerHTML = `<div class="alert bad">${ico("alert")}<div class="grow small">${esc(e.message)}</div></div>`; }
 }
 function openRawFile(name) {
   const f = S.files.find((x) => x.name === name);
-  openSheet(`<header><div class="grow"><h2 id="sheet-title">${esc(name)}</h2><p class="lede small">The test file as YAML. Tests are separated by <code>---</code>.</p></div><button class="iconbtn" data-act="close" aria-label="Close">${ico("x")}</button></header>
+  openSheet(`<header><div class="grow"><h2 id="sheet-title">${esc(name)}</h2><p class="lede small">The task file as YAML. Tasks are separated by <code>---</code>.</p></div><button class="iconbtn" data-act="close" aria-label="Close">${ico("x")}</button></header>
     <div class="body"><textarea class="input code" id="raw" spellcheck="false" style="min-height:60vh">${esc(f?.raw || "")}</textarea><div id="raw-err"></div></div>
     <footer><span class="grow"></span><button class="btn ghost" data-act="close">Cancel</button><button class="btn primary" data-act="save-raw" data-file="${esc(name)}">Save file</button></footer>`);
 }
@@ -406,10 +415,10 @@ document.addEventListener("click", async (e) => {
     else if (act === "new-test") openEditor(null, null);
     else if (act === "edit-test") openEditor(el.dataset.file, el.dataset.goal);
     else if (act === "save-test") saveTest();
-    else if (act === "delete-test") { if (confirm("Delete this test? This can't be undone.")) { await api("DELETE", `/api/tasks?file=${encodeURIComponent(ui.editing.file)}&goal_id=${encodeURIComponent(ui.editing.goal)}`); closeSheet(); toast("Test deleted"); await refreshState(); } }
+    else if (act === "delete-test") { if (confirm("Delete this task? This can't be undone.")) { await api("DELETE", `/api/tasks?file=${encodeURIComponent(ui.editing.file)}&goal_id=${encodeURIComponent(ui.editing.goal)}`); closeSheet(); toast("Task deleted"); await refreshState(); } }
     else if (act === "raw-file") openRawFile(el.dataset.file);
     else if (act === "save-raw") { try { await api("PUT", `/api/files/${encodeURIComponent(el.dataset.file)}`, { raw: document.getElementById("raw").value }); closeSheet(); toast("File saved"); await refreshState(); } catch (er) { document.getElementById("raw-err").innerHTML = `<div class="alert bad">${ico("alert")}<div class="grow small">${esc(er.message)}</div></div>`; } }
-    else if (act === "cancel") { if (confirm("Cancel this run? Tests that haven't finished won't get results.")) { await api("POST", `/api/runs/${el.dataset.id}/cancel`); toast("Run canceled"); await refreshState(); } }
+    else if (act === "cancel") { if (confirm("Cancel this run? Tasks that haven't finished won't get results.")) { await api("POST", `/api/runs/${el.dataset.id}/cancel`); toast("Run canceled"); await refreshState(); } }
     else if (act === "refresh") { el.disabled = true; await api("POST", `/api/runs/${el.dataset.id}/refresh`); ui.nextPoll[el.dataset.id] = Date.now() + S.poll_seconds * 1000; await refreshState(); toast("Up to date"); }
     else if (act === "add-conn") { const c = readConns(); c.push({ name: "", mode: "mocked" }); document.getElementById("conns").innerHTML = c.map(connRow).join(""); }
     else if (act === "del-conn") { const c = readConns(); c.splice(Number(el.closest(".connector").dataset.i), 1); document.getElementById("conns").innerHTML = c.map(connRow).join(""); }
@@ -440,7 +449,9 @@ async function saveSetup() {
   const missing = conns.find((x) => x.mode === "as_is" && !x.original_URL) || conns.find((x) => x.mode === "mocked" && !x.eval_URL);
   if (missing) { toast(`${missing.name} needs an address`); return; }
   c.connector_map = conns;
-  try { await api("PUT", "/api/config", { config: c }); await api("PUT", "/api/app", { agent_label: $("f-label") }); toast("Setup saved"); await refreshState(); } catch (e) { toast(e.message); }
+  try { await api("PUT", "/api/config", { config: c }); await api("PUT", "/api/app", { agent_label: $("f-label") });
+    if (document.getElementById("f-person")) await api("PUT", "/api/defaults", { person: $("f-person"), date: $("f-date") });
+    toast("Setup saved"); await refreshState(); } catch (e) { toast(e.message); }
 }
 
 /* ======================= live updates ======================= */
@@ -452,7 +463,7 @@ async function refreshState() {
   if (ui.editing && ui.editing.raw != null) {
     const now = S.files.find((f) => f.name === ui.editing.file)?.raw;
     const box = document.getElementById("ed-changed");
-    if (box && now !== ui.editing.raw) box.innerHTML = `<div class="alert warn">${ico("alert")}<div class="grow small"><b>This file changed outside the app</b>Someone (maybe your coding agent) edited it. Saving now replaces only this test.</div><button class="btn sm" data-act="edit-test" data-file="${esc(ui.editing.file)}" data-goal="${esc(ui.editing.goal)}">Reload</button></div>`;
+    if (box && now !== ui.editing.raw) box.innerHTML = `<div class="alert warn">${ico("alert")}<div class="grow small"><b>This file changed outside the app</b>Someone (maybe your coding agent) edited it. Saving now replaces only this task.</div><button class="btn sm" data-act="edit-test" data-file="${esc(ui.editing.file)}" data-goal="${esc(ui.editing.goal)}">Reload</button></div>`;
   }
 }
 let es, debounce;

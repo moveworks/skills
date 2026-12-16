@@ -246,6 +246,9 @@ submit() {  # submit dry|run SUITE [--agent AGENT_ID]
         printf 'passed\n' > "$out/result"
       else
         jq -r '.metadata.id' <<< "$BODY" > "$out/run_id"
+        # A copy of what was sent. The window numbers the suite's versions from it.
+        mkdir -p "$out/inputs"
+        cp "$config" "${tasks[@]}" "$out/inputs/"
         echo "Run started: $(cat "$out/run_id")"
         echo "  follow it with: eval.sh status $(cat "$out/run_id") --wait"
       fi

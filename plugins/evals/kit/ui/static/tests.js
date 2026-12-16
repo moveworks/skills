@@ -44,43 +44,44 @@ function pageTests() {
     && (!q || [testTitle(r.t), r.who, r.t.file, r.t.goal_id, ...r.checks].join(" ").toLowerCase().includes(q)));
   const multiFile = new Set(tests.map((t) => t.file)).size > 1 || broken.length;
 
-  const actions = `${tests.length ? `<button class="btn" data-act="run">${ico("play")}Run tests</button>` : ""}<button class="btn primary" data-act="new-test">${ico("plus")}Add a test</button>`;
+  const actions = `${tests.length ? `<button class="btn" data-act="run">${ico("play")}Run tasks</button>` : ""}<button class="btn primary" data-act="new-test">${ico("plus")}Add a task</button>`;
   const brokenHtml = broken.map((bf) => `<div class="alert bad">${ico("alert")}<div class="grow"><b>${esc(bf.name)} can't be read</b><span class="small">${esc(bf.error.split("\n")[0])}</span></div><button class="btn sm" data-act="raw-file" data-file="${esc(bf.name)}">Fix it</button></div>`).join("");
 
   if (!tests.length) {
-    return `${topbar([{ label: agent, href: "#/overview" }, { label: "Tests" }], actions)}
+    return `${topbar([{ label: "Home", href: "#/home" }, { label: S.suite?.name || agent, href: "#/overview" }, { label: "Tasks" }], actions)}
     <div class="page full">${brokenHtml ? `<div class="stack" style="margin-bottom:16px">${brokenHtml}</div>` : ""}
-      <div class="card empty tests-empty"><div class="tests-empty-ico">${ico("tests")}</div><h2>No tests yet</h2><p>A test is a question someone would ask your agent, and what a good answer looks like.</p><button class="btn primary" data-act="new-test">${ico("plus")}Add your first test</button></div>
+      <div class="card empty tests-empty"><div class="tests-empty-ico">${ico("tests")}</div><h2>No tasks yet</h2><p>A task is a question someone would ask your agent, and what a good answer looks like.</p><button class="btn primary" data-act="new-test">${ico("plus")}Add your first task</button></div>
       ${filesNote()}</div>`;
   }
 
-  return `${topbar([{ label: agent, href: "#/overview" }, { label: "Tests" }], actions)}
+  return `${topbar([{ label: "Home", href: "#/home" }, { label: S.suite?.name || agent, href: "#/overview" }, { label: "Tasks" }], actions)}
   <div class="page full">
-    <div class="head tests-head"><div class="grow"><h1>Tests</h1><p class="lede">Each test is one conversation: who is asking, what they say, and what a good answer does.</p></div></div>
+    <div class="head tests-head"><div class="grow"><h1>Tasks</h1><p class="lede">Each task is one conversation: who is asking, what they say, and what a good answer does.</p></div></div>
     ${brokenHtml ? `<div class="stack" style="margin-bottom:14px">${brokenHtml}</div>` : ""}
+    ${S.suite?.toReview ? `<div class="alert warn" style="margin-bottom:14px">${ico("info")}<div class="grow"><b>${S.suite.toReview} drafted task${S.suite.toReview === 1 ? "" : "s"} to review</b><span class="small">Your coding agent wrote ${S.suite.toReview === 1 ? "it" : "them"}. Open each one and read its graders: they decide what counts as a pass.</span></div><button class="btn sm" data-act="approve-drafts">Mark all reviewed</button></div>` : ""}
     <div class="tbar">
-      <label class="search">${ico("search")}<input id="t-search" type="search" placeholder="Search tests" value="${esc(ui.testQuery || "")}" aria-label="Search tests" autocomplete="off"></label>
+      <label class="search">${ico("search")}<input id="t-search" type="search" placeholder="Search tasks" value="${esc(ui.testQuery || "")}" aria-label="Search tasks" autocomplete="off"></label>
       <div class="chips" role="group" aria-label="Show">${TEST_FILTERS.map(([k, label]) => counts[k] || k === "all" || k === f ? `<button type="button" class="chip" data-act="test-filter" data-f="${k}" aria-pressed="${k === f}">${label}<span class="n">${counts[k]}</span></button>` : "").join("")}</div>
-      <span class="grow"></span><span class="xs muted">${shown.length === rows.length ? `${rows.length} test${rows.length === 1 ? "" : "s"}` : `${shown.length} of ${rows.length}`}</span>
+      <span class="grow"></span><span class="xs muted">${shown.length === rows.length ? `${rows.length} task${rows.length === 1 ? "" : "s"}` : `${shown.length} of ${rows.length}`}</span>
     </div>
     <div class="card tests-table"><table class="plain">
       <colgroup><col><col style="width:21%"><col style="width:84px"><col style="width:196px">${multiFile ? `<col style="width:11%">` : ""}<col style="width:${isAdvanced() ? 96 : 40}px"></colgroup>
-      <thead><tr><th>${ico("msg")}Test</th><th>${ico("user")}Asked by</th><th class="num">${ico("list")}Checks</th><th>${ico("circle")}Last result</th>${multiFile ? `<th>${ico("file")}File</th>` : ""}<th></th></tr></thead>
+      <thead><tr><th>${ico("msg")}Task</th><th>${ico("user")}Asked by</th><th class="num">${ico("list")}Checks</th><th>${ico("circle")}Last result</th>${multiFile ? `<th>${ico("file")}File</th>` : ""}<th></th></tr></thead>
       <tbody>${shown.length ? shown.map(({ t, info, checks, who }) => {
         const raw = { ...t }; delete raw.file;
-        return `<tr class="click" data-act="edit-test" data-file="${esc(t.file)}" data-goal="${esc(t.goal_id)}" tabindex="0" aria-label="Edit test: ${esc(testTitle(t))}">
+        return `<tr class="click" data-act="edit-test" data-file="${esc(t.file)}" data-goal="${esc(t.goal_id)}" tabindex="0" aria-label="Edit task: ${esc(testTitle(t))}">
           <td><div class="tq clamp1" title="${esc(testTitle(t))}">${esc(testTitle(t))}</div>${checks[0] ? `<div class="tc clamp1">${esc(checks[0])}${checks.length > 1 ? ` <span class="faint">+${checks.length - 1} more</span>` : ""}</div>` : ""}</td>
           <td class="muted"><div class="clamp1" title="${esc(who)}">${who ? esc(who) : `<span class="faint">Anyone</span>`}</div></td>
           <td class="num">${checks.length ? checks.length : `<span class="badge warn" title="Add what a good answer does">None</span>`}</td>
           <td>${info ? `<div class="row" style="gap:8px">${RESULT_BADGE[info.v] || RESULT_BADGE.none}<span class="xs faint clamp1">${esc(when(info.at))}</span></div>` : `<span class="faint small">Not run yet</span>`}</td>
           ${multiFile ? `<td class="muted small"><div class="clamp1" title="${esc(t.file)}">${esc(t.file.replace(/\.ya?ml$/i, ""))}</div></td>` : ""}
-          <td class="ta">${rawBtn("Test", raw)}<span class="go">${ico("chev")}</span></td></tr>`;
-      }).join("") : `<tr><td colspan="${multiFile ? 6 : 5}"><div class="empty" style="padding:28px 12px"><b style="color:var(--text)">No tests match</b><div class="small">Try a different search or filter.</div><button class="btn sm" data-act="test-clear" style="margin-top:12px">Show all tests</button></div></td></tr>`}</tbody>
+          <td class="ta">${rawBtn("Task", raw)}<span class="go">${ico("chev")}</span></td></tr>`;
+      }).join("") : `<tr><td colspan="${multiFile ? 6 : 5}"><div class="empty" style="padding:28px 12px"><b style="color:var(--text)">No tasks match</b><div class="small">Try a different search or filter.</div><button class="btn sm" data-act="test-clear" style="margin-top:12px">Show all tasks</button></div></td></tr>`}</tbody>
     </table></div>
     ${filesNote()}
   </div>`;
 }
-const filesNote = () => `<p class="xs faint files-note">${ico("folder")}<span>Tests are saved as files in <code>${esc(S.workspace.split("/").slice(-2).join("/"))}/tasks</code>. Changes your coding agent makes there show up here right away.</span></p>`;
+const filesNote = () => `<p class="xs faint files-note">${ico("folder")}<span>Tasks are saved as files in <code>${esc(S.workspace.split("/").slice(-2).join("/"))}/tasks</code>. Changes your coding agent makes there show up here right away.</span></p>`;
 
 ACTIONS["test-filter"] = (el) => { ui.testFilter = el.dataset.f; render(); };
 ACTIONS["test-clear"] = () => { ui.testFilter = "all"; ui.testQuery = ""; render(); };

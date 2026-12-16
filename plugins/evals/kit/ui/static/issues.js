@@ -76,7 +76,7 @@ function issueCauses(r, t) {
 function issueDescribe(c, testIds, runCount) {
   const n = testIds.length, times = runCount > 1 ? ` in ${runCount} runs` : "";
   const one = n === 1 ? allTests().find((t) => t.goal_id === testIds[0]) : null;
-  const openTest = one ? { label: "Open the test", act: "edit-test", file: one.file, goal: one.goal_id } : { label: "Open tests", href: "#/tests" };
+  const openTest = one ? { label: "Open the task", act: "edit-test", file: one.file, goal: one.goal_id } : { label: "Open tasks", href: "#/tests" };
   switch (c.kind) {
     case "missing": {
       const names = issueAnd(c.systems), many = c.systems.length > 1;
@@ -90,26 +90,26 @@ function issueDescribe(c, testIds, runCount) {
         short: `${c.tool} failed`, fix: { label: "Open Setup", href: "#/setup" } };
     case "unfinished": {
       const timeout = /TIME/.test(c.code), tries = c.attempts > 1 ? ` Moveworks tried ${c.attempts} times.` : "";
-      return { title: timeout ? (n > 1 ? "Conversations run out of time" : "The conversation runs out of time") : `${n > 1 ? "Tests don't" : "The test doesn't"} finish: ${humanize(c.code.toLowerCase())}`,
+      return { title: timeout ? (n > 1 ? "Conversations run out of time" : "The conversation runs out of time") : `${n > 1 ? "Tasks don't" : "The task doesn't"} finish: ${humanize(c.code.toLowerCase())}`,
         category: "Didn't finish", severity: n > 2 || runCount > 1 ? "high" : "medium",
-        why: `${c.message ? c.message.replace(/\.?$/, ".") : "The conversation stopped before it finished, so nothing was graded."}${tries} Try again; if it keeps happening, make the test shorter.`,
+        why: `${c.message ? c.message.replace(/\.?$/, ".") : "The conversation stopped before it finished, so nothing was graded."}${tries} Try again; if it keeps happening, make the task shorter.`,
         short: timeout ? "Didn't finish in time" : "Didn't finish", fix: { label: n > 1 ? "Run these again" : "Run it again", act: "issue-rerun", goals: testIds.join(",") } };
     }
     case "check":
       return { title: `Missed: “${c.text}”`, category: "Missed check",
         severity: ISSUE_RISKY.test(`${c.label} ${c.text}`) ? "high" : runCount > 1 || n > 1 ? "medium" : "low",
-        why: `${c.label ? `${c.label} check. ` : ""}The judge said the reply didn't do this${times}${n > 1 ? ` across ${n} tests` : ""}. Change the agent, or reword the check if it asks for the wrong thing.`,
+        why: `${c.label ? `${c.label} check. ` : ""}The judge said the reply didn't do this${times}${n > 1 ? ` across ${n} tasks` : ""}. Change the agent, or reword the check if it asks for the wrong thing.`,
         short: `Missed: ${c.text.length > 70 ? `${c.text.slice(0, 68)}…` : c.text}`,
         fix: one ? { ...openTest, label: "Reword this check" } : openTest };
     case "grader": {
       const seq = /SEQUENCE/i.test(c.type), data = /DETERMIN|SQL/i.test(c.type);
       return { title: c.name ? `The "${humanize(c.name)}" check didn't pass` : "A check didn't pass", category: "Missed check", severity: runCount > 1 || n > 1 ? "medium" : "low",
-        why: seq ? "The agent didn't use the tools in the order the test expects." : data ? "A data check didn't return the value the test expects." : "A check failed without saying which part was missed.",
+        why: seq ? "The agent didn't use the tools in the order the task expects." : data ? "A data check didn't return the value the task expects." : "A check failed without saying which part was missed.",
         short: c.name ? `Missed: ${humanize(c.name)}` : "A check failed", fix: openTest };
     }
     default:
-      return { title: n > 1 ? "Tests have no checks" : "The test has no checks", category: "Setup", severity: "low",
-        why: "A test can't pass without a check. Add one line that says what a good answer does.", short: "No checks", fix: openTest };
+      return { title: n > 1 ? "Tasks have no checks" : "The task has no checks", category: "Setup", severity: "low",
+        why: "A task can't pass without a check. Add one line that says what a good answer does.", short: "No checks", fix: openTest };
   }
 }
 

@@ -31,6 +31,14 @@ test that way, never as a file:
    Always stop here. One test is cheap to correct. Two hundred are not.
 3. **Write the rest the same way**, then show a count and the three you are least sure of.
 4. **Dry run**: `bash <KIT>/eval.sh dry-run <suite>`. Fix what it reports yourself.
+5. **Mark what the user hasn't read.** Add the goal_id of every test from step 3 that you didn't
+   show in full to `to_review` in `<suite>/app.json`, keeping its other keys. The `ui` window
+   flags them until the user saves each one or marks them reviewed, because the criteria decide
+   what passes and a test nobody read is a guess.
+
+When `<suite>/app.json` has `defaults`, the user set them in the window's Setup: start every new
+test's `user_agent_prompt` from `defaults.person`, and when `defaults.date` is set, give the test
+`frozen_time: <date>T09:00:00Z`. A new test without them stands out there as the odd one.
 
 ## Writing the employee
 

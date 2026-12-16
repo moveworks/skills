@@ -35,11 +35,11 @@ function testPanel(r, t, base) {
     <header class="tp-head">
       <div class="tp-top">
         <div class="tp-status"><span class="badge ${tone}">${label}</span>${tpBaseline(t, base)}</div>
-        <div class="tp-ctl">${rawBtn("Whole test result", t)}
+        <div class="tp-ctl">${rawBtn("Whole task result", t)}
         <div class="tp-nav">
-          <button class="iconbtn" ${prev ? `data-href="${esc(link(prev))}"` : "disabled"} aria-label="Previous test" title="Previous test (k)">${tpIco("prev")}</button>
+          <button class="iconbtn" ${prev ? `data-href="${esc(link(prev))}"` : "disabled"} aria-label="Previous task" title="Previous task (k)">${tpIco("prev")}</button>
           <span class="xs muted">${idx + 1} of ${tasks.length}</span>
-          <button class="iconbtn" ${next ? `data-href="${esc(link(next))}"` : "disabled"} aria-label="Next test" title="Next test (j)">${tpIco("next")}</button>
+          <button class="iconbtn" ${next ? `data-href="${esc(link(next))}"` : "disabled"} aria-label="Next task" title="Next task (j)">${tpIco("next")}</button>
         </div>
         <button class="iconbtn" data-href="${esc(link(null))}" aria-label="Close" title="Close">${ico("x")}</button></div>
       </div>
@@ -68,10 +68,10 @@ function tpError(e) {
   const where = /CONVERSATION/.test(e.phase || "") ? " It stopped during the conversation." : /GRAD/.test(e.phase || "") ? " It stopped while grading." : "";
   const tries = e.attempts > 1 ? ` Moveworks tried ${e.attempts} times.` : "";
   const fix = code === "TIMEOUT"
-    ? "Look at the last step under What happened to see where it got stuck. Often a tool never answered. Run the test again; if it keeps timing out, check that system in Setup."
-    : "Run the test again. If it keeps happening, share this run with Moveworks support.";
+    ? "Look at the last step under What happened to see where it got stuck. Often a tool never answered. Run the task again; if it keeps timing out, check that system in Setup."
+    : "Run the task again. If it keeps happening, share this run with Moveworks support.";
   const why = code === "TIMEOUT" ? "It ran out of time." : `Reason: ${humanize(code.toLowerCase()) || "unknown"}.`;
-  return `<div class="alert warn tp-err">${ico("alert")}<div class="grow"><b>This test didn't finish, so it wasn't graded</b>
+  return `<div class="alert warn tp-err">${ico("alert")}<div class="grow"><b>This task didn't finish, so it wasn't graded</b>
     <span class="small">${esc(e.message || why)}${esc(where)}${esc(tries)}</span>
     <span class="small tp-try"><b>What to try:</b> ${esc(fix)}</span></div></div>`;
 }
@@ -92,7 +92,7 @@ function tpCheckRows(t, spec) {
 }
 function tpChecks(r, t, spec) {
   const rows = tpCheckRows(t, spec);
-  if (!rows.length) return `<section class="tp-sec"><div class="tp-sec-h"><h3>Checks</h3></div><div class="tp-empty small muted">${t.error ? "No checks ran because the test didn't finish." : "No checks ran on this test."}</div></section>`;
+  if (!rows.length) return `<section class="tp-sec"><div class="tp-sec-h"><h3>Checks</h3></div><div class="tp-empty small muted">${t.error ? "No checks ran because the task didn't finish." : "No checks ran on this task."}</div></section>`;
   const nPass = rows.filter((x) => x.passed).length;
   const nDis = rows.filter((x) => S.calibration[calKey(r, t, x.g, x.i)]?.verdict === "disagree").length;
   return `<section class="tp-sec"><div class="tp-sec-h"><h3>Checks</h3><span class="xs muted">${nPass} of ${rows.length} passed${nDis ? ` · you disagree with ${nDis}` : ""}</span></div>
@@ -212,11 +212,11 @@ function tpSteps(r, t, spec) {
       const conns = c.connectors.map((x) => {
         const notInSetup = cfg && miss.length && !setupNames.has(x.name);
         const row = (cfg?.connector_map || []).find((y) => y.name === x.name);
-        const mode = notInSetup ? `<span class="tp-chip warn">Not in Setup</span>` : (row?.mode || x.mode || "").match(/AS_IS/i) ? `<span class="tp-chip">Real system</span>` : `<span class="tp-chip">Simulated</span>`;
+        const mode = notInSetup ? `<span class="tp-chip warn">Not in Setup</span>` : (row?.mode || x.mode || "").match(/AS_IS/i) ? `<span class="tp-chip">Existing system</span>` : `<span class="tp-chip">Simulated</span>`;
         return `<span title="${esc(row?.original_URL || row?.eval_URL || x.name)}">${esc(tpSystem(x.name))}</span> ${mode}`;
       });
       const notInSetup = cfg && miss.length && c.connectors.some((x) => !setupNames.has(x.name));
-      const status = stuck ? `<span class="tp-st bad">${t.error ? "No answer came back before the test stopped" : "No answer recorded"}</span>`
+      const status = stuck ? `<span class="tp-st bad">${t.error ? "No answer came back before the task stopped" : "No answer recorded"}</span>`
         : err ? `<span class="tp-st bad">Failed: ${esc(tpFailText(c))}</span>` : `<span class="tp-st ok">Worked</span>`;
       const cause = err && miss.length ? `<div class="tp-cause small">${notInSetup || !c.connectors.length
           ? `Likely cause: ${esc(missNames.join(", ") || "this system")} wasn't in Setup for this run, so its calls went nowhere.`
@@ -236,7 +236,7 @@ function tpSteps(r, t, spec) {
       steps.push({ kind: "reply", key: `${ti}a`, title: "Your agent replied", sub: clock(msgs[msgs.length - 1].created_at), right: took != null ? dur(took) : "", open: true,
         body: `<div class="tp-reply">${text ? md(text) : '<span class="faint">(empty reply)</span>'}</div>` });
     } else if (tu.user) {
-      steps.push({ kind: "reply", key: `${ti}a`, bad: true, title: "Your agent didn't reply", sub: t.error ? "The test stopped before an answer came back" : "", open: false, body: "" });
+      steps.push({ kind: "reply", key: `${ti}a`, bad: true, title: "Your agent didn't reply", sub: t.error ? "The task stopped before an answer came back" : "", open: false, body: "" });
     }
   });
   const content = steps.length ? `<ol class="tp-steps">${steps.map((s) => {
@@ -261,15 +261,15 @@ function tpSent(r, t, spec) {
   const seed = spec?.import_data?.collections || {};
   const k = `${r.id}|${t.task_id}|sent`, open = ui.tpOpen[k] ?? false;
   const turns = spec?.user_agent?.user_turns || [];
-  const body = !spec ? `<div class="small muted">This test's details weren't saved with the run.</div>` : `
+  const body = !spec ? `<div class="small muted">This task's details weren't saved with the run.</div>` : `
     <div class="tp-sent">
       <div><div class="tp-lbl xs muted">The simulated person</div><p class="small tp-pre">${esc((spec.user_agent?.user_agent_prompt || "").trim() || "Not described")}</p></div>
       <div><div class="tp-lbl xs muted">What they said</div>${turns.length ? `<ol class="small tp-list">${turns.map((u) => `<li>${esc(u.utterance)}</li>`).join("")}</ol>` : `<p class="small muted">No scripted messages. The person talked freely toward their goal.</p>`}</div>
-      <div><div class="tp-lbl xs muted">Starting data</div>${Object.keys(seed).length ? `<ul class="small tp-list">${Object.entries(seed).map(([name, v]) => { const a = Array.isArray(v) ? v : [v];
+      <div><div class="tp-lbl xs muted">Seed data</div>${Object.keys(seed).length ? `<ul class="small tp-list">${Object.entries(seed).map(([name, v]) => { const a = Array.isArray(v) ? v : [v];
         const noun = humanize(name).toLowerCase(); return `<li><b>${a.length} ${esc(a.length === 1 ? noun.replace(/s$/, "") : noun)}</b>${a.length ? `: ${esc(a.slice(0, 3).map(tpRecordName).join(", "))}${a.length > 3 ? ` and ${a.length - 3} more` : ""}` : ""}</li>`; }).join("")}</ul>` : `<p class="small muted">None</p>`}</div>
-      <div><div class="tp-lbl xs muted">Systems in this run</div>${conns.length || miss.length ? `<ul class="small tp-list plain">${conns.map((c) => `<li><span class="tp-chip ${c.mode === "as_is" ? "warn" : ""}">${c.mode === "as_is" ? "Real system" : "Simulated"}</span> <span title="${esc(c.original_URL || c.eval_URL || "")}">${esc(tpSystem(c.name))}</span></li>`).join("")}${miss.map((m) => `<li><span class="tp-chip bad">Not in Setup</span> ${esc(m)}</li>`).join("")}</ul>` : `<p class="small muted">Not recorded.</p>`}
+      <div><div class="tp-lbl xs muted">Systems in this run</div>${conns.length || miss.length ? `<ul class="small tp-list plain">${conns.map((c) => `<li><span class="tp-chip ${c.mode === "as_is" ? "warn" : ""}">${c.mode === "as_is" ? "Existing system" : "Simulated"}</span> <span title="${esc(c.original_URL || c.eval_URL || "")}">${esc(tpSystem(c.name))}</span></li>`).join("")}${miss.map((m) => `<li><span class="tp-chip bad">Not in Setup</span> ${esc(m)}</li>`).join("")}</ul>` : `<p class="small muted">Not recorded.</p>`}
         ${cfg.requestor?.name ? `<p class="xs muted" style="margin:6px 0 0">Ran as ${esc(cfg.requestor.name)}</p>` : ""}</div>
-      <div class="row">${rawBtn("The test as it was sent", spec)}${rawBtn("Setup for this run", cfg, "Raw setup")}</div>
+      <div class="row">${rawBtn("The task as it was sent", spec)}${rawBtn("Setup for this run", cfg, "Raw setup")}</div>
     </div>`;
-  return `<section class="tp-sec"><details class="tp-more" data-tp-open="${esc(k)}" ${open ? "open" : ""}><summary>${ico("chev")}<h3>What was sent</h3><span class="xs muted">The person, their messages, starting data and systems</span></summary>${body}</details></section>`;
+  return `<section class="tp-sec"><details class="tp-more" data-tp-open="${esc(k)}" ${open ? "open" : ""}><summary>${ico("chev")}<h3>What was sent</h3><span class="xs muted">The person, their messages, seed data and systems</span></summary>${body}</details></section>`;
 }
